@@ -1,0 +1,56 @@
+name: RailNet forecast benchmark
+on:
+  push:
+    paths:
+      - 'railnet/forecast.py'
+      - 'tests/test_forecast.py'
+      - 'requirements-forecast.txt'
+      - '.github/workflows/forecast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-forecast.txt
+      - run: python -m pytest -q tests/test_forecast.py
+      - run: python -m railnet.forecast --synthetic --output reports/demo_forecast.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-forecast
+          path: reports/demo_forecast.json
+  historical:
+    needs: synthetic
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-forecast.txt
+      - name: Download public historical archive (CC BY 4.0, Rijden de Treinen)
+        run: |
+          mkdir -p data
+          for month in 2026-05 2026-06 2026-07; do
+            curl --fail --location --retry 2 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$month.csv.gz" -o "data/services-$month.csv.gz"
+            gzip -t "data/services-$month.csv.gz"
+          done
+      - name: Evaluate reproducible 1-in-12 service sample
+        run: python -m railnet.forecast data/services-*.csv.gz --source-kind historical --sample-mod 12 --output reports/historical_forecast.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-forecast-metrics
+          path: reports/historical_forecast.json
