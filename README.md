@@ -23,6 +23,8 @@
 
 - [Prospective validation infrastructure](docs/PROSPECTIVE.md): confirmed-event input contract, registered append-only prediction cohorts, strict later outcome matching, and fixed manual drift-review thresholds. The v0.9 model remains frozen. An authenticated completed-event adapter and prospective live data are still required.
 
+- [Raw InfoPlus movement adapter](docs/INFOPLUS.md): bounded DVS/RIT subscriber, explicit provider departed-status evidence, causal timetable reconciliation and raw-message fingerprints. Initial NS IC/SPR scope; real-feed diagnostic and prospective accuracy are separate.
+
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
 **An offline research prototype for probabilistic railway journey planning.**
