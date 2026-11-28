@@ -264,3 +264,69 @@ def test_terminal_no_boarding_does_not_invalidate_arrival_only_schedule():
         b"<NietInstappen>J</NietInstappen>",b'<VertrekTijd InfoStatus="Gepland">2026-11-28T12:51:00Z</VertrekTijd><NietInstappen>J</NietInstappen>')
     with pytest.raises(Rejected,match="unsupported_service_flag"):
         parse_rit([RIT,gzip.compress(raw)])
+
+
+def test_audit_separates_missing_and_ineligible_schedule_and_bounds_values():
+    r=Reconciler()
+    r.ingest(departure(),DEPART_RECEIVED)
+    summary=r.summary()
+    assert summary["audit"]["matching"]["no_prior_message"]==1
+    assert summary["audit"]["rejections_by_envelope"]["DVS:no_eligible_prior_schedule"]==1
+    r=Reconciler()
+    r.ingest(with_stop_flag(schedule(),"HFD","<NietInstappen>J</NietInstappen>"),SCHED_RECEIVED)
+    r.ingest(departure(),DEPART_RECEIVED)
+    summary=r.summary()
+    assert summary["audit"]["matching"]["prior_schedule_ineligible"]==1
+    assert summary["audit"]["flag_occurrences"]["RIT:NietInstappen:stop_with_departure:J"]==1
+    assert summary["audit"]["rejections_by_envelope"]["RIT:unsupported_service_flag"]==1
+    raw=gzip.decompress(schedule()[1]).replace(b"<Vervoerder>NS</Vervoerder>",b"<Vervoerder>untrusted-label</Vervoerder>")
+    r.ingest([RIT,gzip.compress(raw)],SCHED_RECEIVED)
+    assert r.audit.categories["RIT:operator=other:type=IC"]==1
+    assert "untrusted-label" not in str(r.summary())
+
+
+def test_end_state_overlap_does_not_reissue_a_forecast():
+    r=Reconciler()
+    assert r.ingest(departure(),DEPART_RECEIVED) is None
+    r.ingest(schedule(produced="12:05:13"),DAY+"T12:05:14Z")
+    assert r.summary()["end_of_capture_origin_cache_overlap"]["with_eligible_schedule_key"]==1
+    assert r.counts["reconciled_requests"]==0
+
+
+def test_shadow_inference_counts_only_and_checks_completion_time():
+    from collections import Counter
+    from railnet.infoplus_capture import shadow_infer
+    class Predictor:
+        def predict(self,req,*,decision_time):
+            return {"forecasts":[
+                {"horizon":1,"status":"estimated","predicted_arrival":DAY+"T12:05:13Z"},
+                {"horizon":2,"status":"estimated","predicted_arrival":DAY+"T12:30Z"},
+                {"horizon":3,"status":"unavailable_horizon"}]}
+    counts=Counter()
+    shadow_infer(Predictor(),{},counts,clock=lambda:datetime.fromisoformat(DAY+"T12:05:14+00:00"))
+    assert counts["shadow_attempts"]==1 and counts["shadow_successful_calls"]==1
+    assert counts["shadow:noncausal_at_completion"]==1
+    assert counts["shadow:h2:estimated"]==1 and counts["shadow:h3:unavailable_horizon"]==1
+    assert "12:30" not in str(counts)
+    class RejectedPredictor:
+        def predict(self,req,*,decision_time):
+            raise ValueError("fixture")
+    shadow_infer(RejectedPredictor(),{},counts)
+    assert counts["shadow_rejected"]==1
+
+
+def test_frozen_artifact_shadow_inference():
+    import os
+    from collections import Counter
+    from railnet.prospective import FrozenPredictor
+    from railnet.infoplus_capture import shadow_infer
+    path=os.environ.get("RAILNET_HISTORICAL_BUNDLE")
+    if not path:
+        pytest.skip("Optional fixed historical artifact")
+    r=Reconciler()
+    r.ingest(with_stop_flag(schedule(),"RTD","<NietInstappen>J</NietInstappen>"),SCHED_RECEIVED)
+    req=r.ingest(departure(),DEPART_RECEIVED)
+    counts=Counter()
+    shadow_infer(FrozenPredictor(path,"historical"),req,counts,
+                 clock=lambda:datetime.fromisoformat(DAY+"T12:05:13+00:00"))
+    assert counts["shadow:estimated"]==4
