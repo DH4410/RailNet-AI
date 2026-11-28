@@ -47,3 +47,28 @@ A single bounded ten-minute shadow capture measures the fixed first and second f
 ## Evidence boundary
 
 This establishes technical operation of the frozen model on real-feed inputs, not verified accuracy, independent movement truth, or deployment readiness. The public stream is unauthenticated and best effort. Individual live shadow predictions and outcome labels were not retained, so this diagnostic cannot be retroactively scored. A future registered cohort must record predictions before later archive labels arrive, including exclusions and missing records. The model remains frozen.
+
+
+## Ten-minute real-feed diagnostic
+
+Verified [run 46188742211](https://github.com/DH4410/RailNet-AI/actions/runs/46188742211), commit 2445dd6, model fingerprint unchanged. All 37 targeted diagnostic tests passed. The same final training archive sample reconstructed exactly before capture.
+
+| Metric | First five minutes | Second five minutes | Total |
+|---|---:|---:|---:|
+| Received messages | 1,455 | 1,630 | 3,085 |
+| Eligible departure reports | 104 | 112 | 216 |
+| Causally matched requests | 30 | 43 | 73 |
+| Matched fraction | 28.85% | 38.39% | 33.80% |
+| Estimated arrival horizons | 102 | 144 | 246 |
+| Eligible schedule messages | 118 | 205 | 323 |
+
+All 73 shadow calls succeeded. The 143 unmatched eligible departure reports comprised 128 without any prior timetable message and 15 with an ineligible prior timetable. Differences across elapsed windows are descriptive, not proof of a causal cache effect.
+
+| Horizon | Issueable rows | Fractional-minute origin delay rows | Unseen operator/type/route combinations |
+|---:|---:|---:|---:|
+| 1 | 73 | 67 | 1 |
+| 2 | 67 | 62 | 1 |
+| 3 | 62 | 57 | 1 |
+| 5 | 44 | 42 | 0 |
+
+All 246 rows had known operator/type support of at least 100 training examples; no unseen origin or target station was reported. Three horizon rows had origin delay outside the training 1st–99th percentile range, none outside the full training range. No fractional-minute scheduled runtimes were observed. Across horizons, 228 of 246 rows had fractional-minute departure delays. This is a material input representation difference, not a measured error. The original model and feature transformation are retained. The [sealed prospective pilot and precision audit](SEALED_PILOT.md) preserve actual predictions for future outcome evaluation and compare fixed hypothetical rounding variants without using labels.
