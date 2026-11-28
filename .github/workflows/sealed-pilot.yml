@@ -1,0 +1,70 @@
+name: RailNet sealed prospective pilot
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sealed-pilot.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: railnet-infoplus-single-subscriber
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      RAILNET_HISTORICAL_BUNDLE: models/reference-v09
+      RECEIVER_PUBLIC_PEM_B64: 'LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQm9qQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FZOEFNSUlCaWdLQ0FZRUFzRHRkNFZrYWoxSTh2ZG9EcFBRVAprRmtjV1p3ZExPOGZZUEUyMG0vUWF1dFhhN1V2UlVJUWQzNFFBT3VHWUZ1Y0NUYTVmMUhja0tlU29LWTYxOUFUCkI2Vjd1RXpSSU5CbzVrZEQ5WUhORkI3WGVqaitvYTVNTTNtS3Z6dmk5elkvUTMrZTJPdkw1OU1PYlJQblp5MXQKNU1LY01HeFRSUktqL3dpTGFCajM4STlZc2NKS1pIZWxEdEF4dkd2VkJGNGxCZG5hblowL2xlMEtuYVljTjIrUwovZHE4NG9LOUlqV0s0VllycjlGNmpsV3VOSzd2cm5XeGJESW9vTkVqbi9wZTJjb3RhWEtTR3NSK2NHc2pqQUJvCmFka1hHUlczQXdMNzEwVW9mVTVGZ3dFeVRHY25sellueTNBazhUYmJvU0pWS2dwVVh0akl2Vloyb0lLYnJSaysKcXJINTZKOTRkRDBjUlJyVExaWTVHTGlvYzNMa0pOYVZuWFYyUWR1bzA5MVNaZG9rVCthNENSOVVyVG9LNGRWUgpZVWl1UVQwZmRBWnl4ZE9LbUZLYTBUNVdlTHlBd1hwVUdHZ2JlYTl2UGxlL3MybTNqTFNwV0dsQlNFN0NNakI1Cmg0eUE0MW4wTFVLQzBrSDc1Tk0yUTNwdTdTQS9PdWIwYmIxQjJDR1ZQazJEQWdNQkFBRT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg=='
+      RECEIVER_SHA256: 'b34d3fdde9b5d56bcf1477798bac34d04308dbdae99b2e71752978186b3bfa78'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-pilot.txt
+            requirements-live.txt
+            requirements-horizon.txt
+            requirements-forecast.txt
+      - run: python -m pip install -r requirements-pilot.txt
+      - name: Fetch exact previously validated model
+        uses: actions/download-artifact@v4
+        with:
+          name: research-v09-holdout-free-models
+          path: models/reference-v09
+          run-id: 46156101137
+          github-token: ${{ github.token }}
+      - name: Verify fixed model, ledger, pilot and encryption contracts
+        run: python -m pytest -q tests/test_frozen_artifact.py tests/test_infoplus.py tests/test_prospective_pilot.py tests/test_pilot_seal.py
+      - name: Prepare receiver public key and verify fingerprint
+        run: |
+          umask 077
+          mkdir -p private reports
+          printf '%s' "$RECEIVER_PUBLIC_PEM_B64" | base64 -d > private/receiver-public.pem
+          test "$(openssl pkey -pubin -in private/receiver-public.pem -outform DER | sha256sum | cut -d' ' -f1)" = "$RECEIVER_SHA256"
+      - name: Register and capture one bounded real prospective pilot
+        run: |
+          umask 077
+          python -m railnet.prospective_pilot --model-dir models/reference-v09 --directory private/pilot --duration-seconds 300 --max-messages 20000
+      - name: Seal private pilot even if capture ended with an empty or failed summary
+        if: always() && hashFiles('private/pilot/capture-summary.json') != ''
+        run: |
+          umask 077
+          python -m railnet.pilot_seal seal --directory private/pilot --public-key private/receiver-public.pem --output reports/sealed-pilot.json
+      - name: Upload encrypted evidence only
+        if: always() && hashFiles('reports/sealed-pilot.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sealed-prospective-pilot
+          path: reports/sealed-pilot.json
+          retention-days: 90
+          if-no-files-found: error
+      - name: Remove plaintext runner copy
+        if: always()
+        run: rm -rf private/pilot
