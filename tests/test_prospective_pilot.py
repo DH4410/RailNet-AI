@@ -100,3 +100,32 @@ def test_pilot_rejects_bad_bounds_and_synthetic_bundle_before_storage(tmp_path):
     with pytest.raises(ValueError,match="historical"):
         run(directory,p)
     assert not directory.exists()
+
+
+def test_interrupted_capture_preserves_partial_ledger_and_releases_lock(tmp_path):
+    clock=Clock()
+    directory=tmp_path/"interrupted"
+    def collector(**kwargs):
+        raise KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        run(directory,Predictor(),lock_path=tmp_path/"lock",clock=clock,
+            sleeper=clock.sleep,collector=collector)
+    report=json.loads((directory/"capture-summary.json").read_text())
+    assert report["status"]=="failed" and report["failure_type"]=="KeyboardInterrupt"
+    assert (directory/"predictions.sqlite").is_file()
+    assert not (tmp_path/"lock").exists()
+
+
+def test_capture_rejects_duration_beyond_registered_end_before_network():
+    from railnet.infoplus_capture import collect
+    from railnet.infoplus import PROVIDER
+    from railnet.ns_snapshots import utc_now
+    from railnet.prediction_ledger import register
+    now=utc_now()
+    start=(now-timedelta(seconds=10)).isoformat()
+    end=(now+timedelta(seconds=30)).isoformat()
+    with sqlite3.connect(":memory:") as conn:
+        register(conn,Predictor(),PROVIDER,COHORT_ID,start,end,
+                 clock=lambda:now-timedelta(seconds=20))
+        with pytest.raises(ValueError,match="does not fit"):
+            collect(duration_seconds=60,conn=conn,predictor=Predictor(),cohort_id=COHORT_ID)

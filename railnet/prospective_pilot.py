@@ -6,6 +6,7 @@ Run on a machine with authorized feed access and keep the directory private.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from datetime import timedelta
 import json
 from pathlib import Path
@@ -42,7 +43,7 @@ def run(directory,predictor,*,duration_seconds=600,max_messages=30000,
     with subscriber_lock(lock_path):
         directory.mkdir(mode=0o700,parents=False,exist_ok=False)
         db=directory/"predictions.sqlite"
-        with sqlite3.connect(db) as conn:
+        with closing(sqlite3.connect(db)) as conn:
             now=clock()
             start=stamp((now+timedelta(seconds=LEAD_SECONDS)).isoformat())
             end=stamp((now+timedelta(seconds=LEAD_SECONDS+duration_seconds+
@@ -66,7 +67,7 @@ def run(directory,predictor,*,duration_seconds=600,max_messages=30000,
                     raise ValueError("Cannot fit capture into registered window")
                 capture=collector(duration_seconds=duration_seconds,max_messages=max_messages,
                                   conn=conn,predictor=predictor,cohort_id=COHORT_ID)
-            except Exception as exc:
+            except (Exception,KeyboardInterrupt) as exc:
                 # The original exception is propagated after writing a partial
                 # status report. No raw message text is put in the summary.
                 failure=exc
