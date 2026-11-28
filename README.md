@@ -1,5 +1,9 @@
 # RailNet AI
 
+## Current GitHub implementation: v0.3 forecasting benchmark
+
+The runnable delay-prediction code and six regression tests are now in this repository. See [forecasting protocol and commands](docs/FORECAST.md). The previous v0.1/v0.2 routing and refund implementations described below are retained in the local full release archive, not yet published here. The benchmark evaluates three-class day-ahead departure risk against global, rolling, logistic and gradient boosting models. Its first results are synthetic only; real-data evaluation remains pending.
+
 **An offline research prototype for probabilistic railway journey planning.**
 
 RailNet AI explores whether passengers can select a more reliable journey than the one with the shortest scheduled travel time. It separates a calibrated, scheduled-departure disruption predictor from an empirical journey simulator: these are independent first-stage baselines, not yet a unified production model.
