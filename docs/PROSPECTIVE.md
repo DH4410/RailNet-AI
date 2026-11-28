@@ -65,3 +65,14 @@ Per horizon/month, require at least 500 scored forecasts across 14 service days 
 ## Validation status
 
 Synthetic tests check feature parity, exact timestamps, native inference, ledger integrity, matching, abstentions and monitoring. The separate [frozen artifact workflow](../.github/workflows/frozen-contract.yml) downloads the already-exported historical model and checks inference with fabricated adapter inputs, without training the historical model or accessing test outcomes. Neither test establishes live accuracy. An independently verified completed-event adapter, category mapping, real feed clock/freshness checks and prospective data collection remain prerequisites. No credentials, real passenger records or continuous collection are configured.
+
+
+## Station-level as-of estimates
+
+The read-only query interface exposes captured forecasts from a private registered ledger:
+
+```sh
+python -m railnet.station_arrivals --db private/pilot-recovered/predictions.sqlite --cohort pilot --station UT --as-of 2026-11-28T22:17:00+01:00 --coverage 0.9 --max-age-seconds 300
+```
+
+The example is a historical query into the first pilot, not a current timetable or a promise of results for Utrecht. Omit the explicit as-of time to query the current clock. Predictions recorded after the requested instant are excluded. The query groups exact target service date, station, train number, carrier and scheduled arrival UTC. It selects the latest record known at the requested time; conflicting same-time records are excluded, and a later abstention supersedes an older estimate. No fallback to a stale forecast or reissue from a later timetable is allowed. The maximum record age is five minutes (a conservative operational policy, not an empirically validated freshness threshold), and estimated arrivals must still lie after the requested time. Returns include source origin, forecast horizon, nominal interval, timestamps and explicit exclusion counts. Results after a cohort ends are marked closed. An empty result means no eligible captured estimates, not that no trains are running. Cancellation or route changes after prediction are not independently detected by this ledger query. Keep individual records private; this is a local interface, not a deployed public live board.
