@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
+from datetime import date
 import gzip
 import json
 import os
@@ -18,7 +19,7 @@ import time
 from urllib.error import HTTPError,URLError
 from urllib.request import Request,build_opener
 
-from .ns_snapshots import NoRedirect,utc_now
+from .ns_snapshots import FeedError,NoRedirect,utc_now
 from .pilot_seal import verify_pilot
 from .pilot_evaluation import (required_months,validate_archive_paths,
                                complete_month_rows,evaluate_pilot)
@@ -41,6 +42,10 @@ class ArchiveUnavailable(RuntimeError):
 def archive_path(cache,month):
     if not isinstance(month,str) or not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])",month):
         raise ValueError("Expected YYYY-MM archive month")
+    try:
+        date.fromisoformat(month+"-01")
+    except ValueError:
+        raise ValueError("Expected YYYY-MM archive month") from None
     return Path(cache)/f"services-{month}.csv.gz"
 
 
@@ -91,6 +96,8 @@ def fetch_month(cache,month,*,now,opener=None,monotonic=time.monotonic):
             if code in (404,410):
                 raise ArchiveUnavailable("Required monthly archive is not available at its published URL: "+path.name) from None
             raise ArchiveUnavailable("Public archive request failed with HTTP "+str(code)) from None
+        except FeedError:
+            raise ArchiveUnavailable("Unexpected public archive redirect") from None
         except (URLError,TimeoutError,OSError):
             raise ArchiveUnavailable("Public archive could not be reached") from None
         with closing(response):

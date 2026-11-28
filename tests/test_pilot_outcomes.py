@@ -76,7 +76,7 @@ def test_month_not_ended_blocks_network_and_directory_creation(tmp_path):
     with pytest.raises(ValueError,match="months have ended"):
         fetch_month(cache,MONTH,now="2024-02-29T22:59:59Z",opener=transport)
     assert not cache.exists() and not transport.requests
-    for month in ("../2024-02","2024-13","2024-2"):
+    for month in ("../2024-02","2024-13","2024-2","0000-01"):
         with pytest.raises(ValueError,match="YYYY-MM"):
             archive_path(cache,month)
 

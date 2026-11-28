@@ -194,3 +194,17 @@ def test_frozen_model_sealed_pilot_to_later_outcomes(tmp_path,keys):
     assert result["evaluation"]["results"]["1"]["scores"]["rows"]==1
     assert result["evaluation"]["results"]["1"]["scores"]["model_mae_minutes"]>=0
     assert result["evaluation"]["results"]["1"]["monthly_review"]["2026-11"]["status"]=="insufficient_support"
+
+    # The automatic evaluator must derive the same month and never make
+    # a request before the month ends. This fixture uses a local archive.
+    from railnet.pilot_outcomes import evaluate_with_fetch
+    with pytest.raises(ValueError,match="months have ended"):
+        evaluate_with_fetch(recovered,tmp_path/"premature",
+                            now="2026-11-29T12:00:00Z",opener=object())
+    assert not (tmp_path/"premature").exists()
+    fetched=evaluate_with_fetch(recovered,tmp_path,
+                               now="2026-12-01T12:00:00Z",opener=object())
+    assert fetched["evaluation"]==result["evaluation"]
+    assert fetched["capture_funnel"]==result["capture_funnel"]
+    assert fetched["archive_retrieval"]["sources"][0]["source"]=="existing_local_cache"
+
