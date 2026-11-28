@@ -18,6 +18,8 @@ import time
 
 from .infoplus import DVS,RIT,ENDPOINT,PROVIDER,MAX_COMPRESSED,Rejected,unpack,rit_identity,rit,dvs,combine,header,MAX_RIT_AGE
 from .infoplus_audit import FeedAudit
+from .capture_windows import CaptureWindows
+from .live_feature_audit import LiveFeatureAudit
 from .ns_snapshots import utc_now
 from .prospective import FrozenPredictor, stamp
 from .prediction_ledger import get_cohort,record
@@ -134,10 +136,13 @@ def shadow_infer(predictor,req,counts,*,clock=utc_now):
 
 
 def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,cohort_id=None,
-            shadow_predictor=None):
+            shadow_predictor=None,training_profile=None):
     """Connect once, bounded in wall time and received messages, then close."""
-    if not 1<=duration_seconds<=300 or not 1<=max_messages<=50000:
-        raise ValueError("Use 1–300 seconds and 1–50000 messages")
+    duration_limit=900 if shadow_predictor is not None and conn is None else 300
+    if not 1<=duration_seconds<=duration_limit or not 1<=max_messages<=50000:
+        raise ValueError("Use a bounded capture duration and 1–50000 messages")
+    if training_profile is not None and shadow_predictor is None:
+        raise ValueError("Training feature audit requires the frozen shadow model")
     if any(v is not None for v in (conn,predictor,cohort_id)) and not all(
         v is not None for v in (conn,predictor,cohort_id)):
         raise ValueError("Ledger mode requires database, model and cohort together")
@@ -149,6 +154,8 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
         if (cohort["provider"]!=PROVIDER or cohort["source_kind"]!="external_adapter" or
             cohort["bundle_sha256"]!=predictor.bundle_sha256 or not cohort["start"]<=now<cohort["end"]):
             raise ValueError("No matching active prospective cohort")
+    features=LiveFeatureAudit(training_profile,shadow_predictor.bundle_sha256) if training_profile is not None else None
+    windows=CaptureWindows(duration_seconds)
     import zmq
     ctx=zmq.Context()
     sock=ctx.socket(zmq.SUB)
@@ -167,6 +174,9 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
             if not sock.poll(timeout=max(1,min(250,int((stop-time.monotonic())*1000)))):
                 continue
             frames=sock.recv_multipart()
+            receipt_elapsed=time.monotonic()-start
+            if receipt_elapsed>=duration_seconds:
+                break
             received=utc_now().isoformat()
             req=reconciler.ingest(frames,received)
             if req is not None and conn is not None:
@@ -178,7 +188,10 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
                 except (ValueError,sqlite3.IntegrityError):
                     reconciler.counts["ledger_rejected"]+=1
             elif req is not None and shadow_predictor is not None:
+                if features is not None:
+                    features.observe(req)
                 shadow_infer(shadow_predictor,req,reconciler.counts)
+            windows.observe(receipt_elapsed,reconciler.counts,len(reconciler.schedules))
     finally:
         sock.close()
         ctx.term()
@@ -186,6 +199,8 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
             "mode":"shadow_diagnostic" if shadow_predictor is not None else ("diagnostic" if conn is None else "unverified_adapter_cohort"),
             "shadow_model_sha256":shadow_predictor.bundle_sha256 if shadow_predictor is not None else None,
             "elapsed_seconds":round(time.monotonic()-start,3),**reconciler.summary(),
+            "capture_windows":windows.summary(time.monotonic()-start),
+            "live_feature_support":features.summary() if features is not None else None,
             "limitations":"Provider-reported completed status, not independent ground truth. Best-effort feed may lose messages. Diagnostic counts are not forecast accuracy."}
 
 
@@ -223,10 +238,13 @@ def main(argv=None):
     a.add_argument("--model-dir",type=Path)
     a.add_argument("--shadow-model-dir",type=Path,help="Frozen model; publish aggregate inference status counts only")
     a.add_argument("--cohort")
+    a.add_argument("--training-profile",type=Path,help="Matching aggregate training profile; shadow audit only")
     args=a.parse_args(argv)
     options=(args.db,args.model_dir,args.cohort)
     if any(options) and not all(options):
         a.error("Supply all of --db, --model-dir and --cohort, or none")
+    if args.training_profile and not args.shadow_model_dir:
+        a.error("Training feature audit requires --shadow-model-dir")
     if args.shadow_model_dir and any(options):
         a.error("Shadow inference and registered ledger modes are mutually exclusive")
     with subscriber_lock(Path("data/infoplus-subscriber.lock")):
@@ -239,7 +257,9 @@ def main(argv=None):
                                conn=conn,predictor=predictor,cohort_id=args.cohort)
         else:
             shadow=FrozenPredictor(args.shadow_model_dir,"historical") if args.shadow_model_dir else None
-            result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages,shadow_predictor=shadow)
+            profile=json.loads(args.training_profile.read_text(encoding="utf-8")) if args.training_profile else None
+            result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages,
+                           shadow_predictor=shadow,training_profile=profile)
     output=json.dumps(result,indent=2,allow_nan=False)+"\n"
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True)
