@@ -1,0 +1,28 @@
+name: RailNet network feature tests
+on:
+  push:
+    paths:
+      - 'railnet/network.py'
+      - 'railnet/segments.py'
+      - 'tests/test_network.py'
+      - '.github/workflows/network.yml'
+      - 'requirements-forecast.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-forecast.txt
+      - run: pip install -r requirements-forecast.txt
+      - run: python -m pytest -q tests/test_network.py
