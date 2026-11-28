@@ -21,6 +21,7 @@ LEDGER_SCHEMA="railnet-prediction-ledger-1"
 def init(conn):
     conn.executescript("""
     PRAGMA foreign_keys=ON;
+    PRAGMA recursive_triggers=ON;
     CREATE TABLE IF NOT EXISTS cohorts (
         cohort_id TEXT PRIMARY KEY, registered_at TEXT NOT NULL, payload TEXT NOT NULL,
         sha256 TEXT NOT NULL
@@ -31,6 +32,13 @@ def init(conn):
         payload TEXT NOT NULL, sha256 TEXT NOT NULL,
         UNIQUE(cohort_id,origin_key), UNIQUE(cohort_id,event_key)
     );
+    CREATE TRIGGER IF NOT EXISTS cohorts_no_replace BEFORE INSERT ON cohorts
+        WHEN EXISTS(SELECT 1 FROM cohorts WHERE cohort_id=NEW.cohort_id)
+        BEGIN SELECT RAISE(ABORT,'cohort already registered'); END;
+    CREATE TRIGGER IF NOT EXISTS predictions_no_replace BEFORE INSERT ON predictions
+        WHEN EXISTS(SELECT 1 FROM predictions WHERE prediction_id=NEW.prediction_id OR
+            (cohort_id=NEW.cohort_id AND (origin_key=NEW.origin_key OR event_key=NEW.event_key)))
+        BEGIN SELECT RAISE(ABORT,'prediction already recorded'); END;
     CREATE TRIGGER IF NOT EXISTS cohorts_no_update BEFORE UPDATE ON cohorts
         BEGIN SELECT RAISE(ABORT,'append-only cohorts'); END;
     CREATE TRIGGER IF NOT EXISTS cohorts_no_delete BEFORE DELETE ON cohorts
