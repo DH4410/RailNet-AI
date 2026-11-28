@@ -36,9 +36,9 @@ The most frequent matching failure was no earlier RIT message for the service, r
 | 1 | 64,571 | 42,078 |
 | 2 | 56,923 | 37,658 |
 | 3 | 49,500 | 33,371 |
-| 5 | 35,963 | See full training profile |
+| 5 | 35,963 | 25,381 |
 
-The first three horizons alone confirm substantial support for the exact initial adapter category labels (NS / Intercity or Sprinter). The training-profile JSON contains all four horizons. Historical origin delays and scheduled runtimes are integer minutes. The exact raw DVS event timing may produce fractional or negative input delays, and the source archive documentation specifies minutes without explaining the precise rounding transformation. Do not select or change live feature rounding using outcome scores or assume second-level and archive-level data have identical distributions.
+Across all four horizons, 138,488 of 206,957 training rows use the initial adapter category labels, confirming substantial support for NS Intercity and Sprinter. The training-profile JSON contains all four horizons. Historical origin delays and scheduled runtimes are integer minutes. The exact raw DVS event timing may produce fractional or negative input delays, and the source archive documentation specifies minutes without explaining the precise rounding transformation. Do not select or change live feature rounding using outcome scores or assume second-level and archive-level data have identical distributions.
 
 ## Next diagnostic protocol
 
