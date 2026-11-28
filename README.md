@@ -23,7 +23,7 @@
 
 - [Prospective validation infrastructure](docs/PROSPECTIVE.md): confirmed-event input contract, registered append-only prediction cohorts, strict later outcome matching, and fixed manual drift-review thresholds. The v0.9 model remains frozen. An authenticated completed-event adapter and prospective live data are still required.
 
-- [Raw InfoPlus movement adapter](docs/INFOPLUS.md): bounded DVS/RIT subscriber, explicit provider departed-status evidence, causal timetable reconciliation and raw-message fingerprints. Initial NS IC/SPR scope; real-feed diagnostic and prospective accuracy are separate.
+- [Raw InfoPlus movement adapter](docs/INFOPLUS.md): bounded DVS/RIT subscriber, explicit provider departed-status evidence, causal timetable reconciliation and raw-message fingerprints. Initial NS IC/SPR scope; [first verified real-feed inference](docs/LIVE_INFERENCE_RESULTS.md) produced 73 arrival estimates from 22 matched departures. This is not a live accuracy result. The adapter now supports a private pre-registered prospective pilot and frozen training-feature support audits.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
