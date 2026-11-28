@@ -29,7 +29,7 @@ jobs:
       - run: python -m pip install -r requirements-live.txt
       - run: python -m pytest -q tests/test_infoplus.py
       - name: One bounded public best-effort connection (aggregate diagnostics only)
-        run: python -m railnet.infoplus_capture --duration-seconds 45 --max-messages 3000 --output reports/infoplus_diagnostic.json
+        run: python -m railnet.infoplus_capture --duration-seconds 120 --max-messages 10000 --output reports/infoplus_diagnostic.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
