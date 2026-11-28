@@ -68,6 +68,8 @@ This registers a future cohort before opening the subscriber, saves the plan, ru
 
 ## Paired cache warm-up audit
 
+[Verified results](CACHE_WARMUP_RESULTS.md): 46 versus 35 matches on the same 109 eligible reports (42.20% versus 32.11%). This is one bounded outcome-free comparison, not a generalization or accuracy result.
+
 The [paired cache diagnostic](../.github/workflows/cache-warmup.yml) compares warm and cold timetable caches using one connection and identical evaluation receipts. One branch receives the first fixed five minutes of messages and retains the schedule cache, while the other starts with no schedule entries at the five-minute boundary. Both exclude previously seen warm-up departure origins, so neither branch retries an earlier eligible origin. Then both receive every subsequent message for five minutes with identical receipt timestamps. The report reconciles both-matched, warm-only, cold-only and neither-matched counts against the same eligible DVS-report denominator. Newer invalid timetable versions can invalidate a previously accepted schedule; the warmed branch cannot bypass expiry or stale-source checks. A partial or empty diagnostic is reported as such, and only aggregate statistics are uploaded. This is an outcome-free matching feasibility study, not a model accuracy or model selection experiment. It does not alter the prospective pilot or run continuous polling.
 
 The [first sealed pilot results](PROSPECTIVE_PILOT_RESULTS_2026_11_28.md) document successful private recovery of 26 original records, exact reproduction of all 80 estimated horizons, and the outcome-free precision comparison. The trained model and original feature transformation remain frozen.
