@@ -13,7 +13,7 @@ concurrency:
 jobs:
   diagnostic:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     env:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
@@ -36,12 +36,23 @@ jobs:
           path: models/reference-v09
           run-id: 46156101137
           github-token: ${{ github.token }}
-      - run: python -m pytest -q tests/test_infoplus.py
+      - run: python -m pytest -q tests/test_infoplus.py tests/test_training_profile.py tests/test_live_feature_audit.py
+      - name: Fetch exact final-training archives for support audit only
+        run: |
+          mkdir -p data
+          for month in 2024-12 2025-01; do
+            curl --fail --location --retry 2 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$month.csv.gz" -o "data/services-$month.csv.gz"
+            gzip -t "data/services-$month.csv.gz"
+          done
+      - name: Reconstruct training support without fitting or reading holdout dates
+        run: python -m railnet.training_profile data/services-2024-12.csv.gz data/services-2025-01.csv.gz --model-dir models/reference-v09 --output reports/frozen_training_profile.json
       - name: One bounded live connection with aggregate-only frozen-model shadow inference
-        run: python -m railnet.infoplus_capture --duration-seconds 300 --max-messages 20000 --shadow-model-dir models/reference-v09 --output reports/infoplus_diagnostic.json
+        run: python -m railnet.infoplus_capture --duration-seconds 600 --max-messages 30000 --shadow-model-dir models/reference-v09 --training-profile reports/frozen_training_profile.json --output reports/infoplus_diagnostic.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: infoplus-diagnostic
-          path: reports/infoplus_diagnostic.json
+          path: |
+            reports/infoplus_diagnostic.json
+            reports/frozen_training_profile.json
           if-no-files-found: warn
