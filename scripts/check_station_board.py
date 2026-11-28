@@ -27,7 +27,7 @@ def main():
             assert page.locator("#station option").count()==4
             page.locator("#station").select_option("HFD")
             assert page.locator("#board-title").inner_text()=="HFD arrivals"
-            assert page.locator("#rows tr").count()==4
+            assert page.locator("#rows tr").count()==5
             assert "stale" in page.locator("#audit").inner_text()
             page.screenshot(path=str(args.screenshot_dir/"arrival-board-desktop.png"),full_page=True)
             page.locator("#search").fill("99006")
