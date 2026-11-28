@@ -1,0 +1,42 @@
+name: RailNet InfoPlus schema audit
+on:
+  push:
+    paths:
+      - '.github/workflows/infoplus-schema.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch provider's published RIT v5 schema archive
+        run: curl --fail --location --retry 1 --max-time 40 --max-filesize 1000000 'https://data.ndovloket.nl/docs/infoplus/RIT/RIT-v5-wsdl-xsd.zip' -o /tmp/rit-v5.zip
+      - name: Inspect schema namespace and relevant element declarations only
+        run: |
+          python - <<'PY'
+          import hashlib, zipfile, xml.etree.ElementTree as ET
+          from pathlib import Path
+          path=Path('/tmp/rit-v5.zip')
+          print('archive SHA-256:',hashlib.sha256(path.read_bytes()).hexdigest())
+          with zipfile.ZipFile(path) as z:
+              for f in z.infolist():
+                  if not f.filename.lower().endswith(('.xsd','.wsdl')) or f.file_size>1000000:
+                      continue
+                  raw=z.read(f)
+                  if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
+                      raise ValueError('Unexpected DTD')
+                  root=ET.fromstring(raw)
+                  print(f.filename, 'targetNamespace:',root.get('targetNamespace'))
+                  for n in root.iter():
+                      name=n.get('name','')
+                      if name in {'ReisInformatieProductRitInfo','RitInfo','RIPAdministratie','GeldigTot',
+                          'TreinNummer','TreinDatum','TreinSoort','Vervoerder','Reisplanner','LogischeRit',
+                          'LogischeRitNummer','LogischeRitDeel','LogischeRitDeelNummer','LogischeRitDeelStation',
+                          'Station','StationCode','Stopt','AankomstTijd','VertrekTijd','WijzigingType'}:
+                          print(' ',n.tag.split('}')[-1],name,dict(n.attrib))
+          PY
