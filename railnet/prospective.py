@@ -18,7 +18,7 @@ import pandas as pd
 from .generalization import HORIZONS, COVERAGES, risk_bounds
 from .generalization_replay import load_bundle, load_native, expected_features
 from .horizons import feature_frame
-from .live_evaluation import number
+from .live_evaluation import number, operator
 from .ns_snapshots import station_code, utc_stamp
 
 SCHEMA="railnet-observed-service-1"
@@ -118,7 +118,7 @@ def normalize(request):
 
 def origin_key(req):
     s=req["stops"][req["origin_index"]]
-    return (req["service_date"],req["train_number"],req["operator"].casefold(),
+    return (req["service_date"],req["train_number"],operator(req["operator"]),
             s["station"],s["departure"])
 
 
