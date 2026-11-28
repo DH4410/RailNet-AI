@@ -49,3 +49,14 @@ The wrapper validates the registered plan and ledger, requires exactly the month
 ## Validation
 
 The offline frozen-artifact CI runs tests for encryption and wrong-key rejection, tampering, plan and ledger reconciliation, complete-calendar and denominator safeguards, and the entire native-model-to-sealed-ledger-to-fabricated-outcome path. Fabricated inputs/outcomes are contract tests, not real-world accuracy measurements.
+
+
+## One-command private retrieval and scoring
+
+The optional evaluator derives the exact required service months from the verified original ledger and registered cohort, refusing to fetch any month that has not ended in Europe/Amsterdam:
+
+```sh
+python -m railnet.pilot_outcomes --directory private/pilot-recovered --cache-dir data/outcomes --output private/pilot-evaluation.json
+```
+
+It requests only the corresponding public HTTPS archive URL, without uploading ledger data, following redirects, or polling. The download is bounded and validated for gzip integrity, size, CSV schema and all service dates before installation. It will not overwrite a cached file; an existing cache is checked and explicitly identified as local, not independently authenticated. If the official publication is missing or incomplete, no evaluation report is written. The evaluator preserves the original exact-identity scoring rules and records archive checksums, retrieval provenance and the captured-to-scored funnel. A complete calendar is not proof of provider finality. No new model selection or training occurs. Keep the recovered ledger and report private.
