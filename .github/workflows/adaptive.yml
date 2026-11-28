@@ -1,0 +1,40 @@
+name: RailNet adaptive benchmark
+on:
+  push:
+    paths:
+      - 'railnet/adaptive.py'
+      - 'railnet/forecast.py'
+      - 'tests/test_adaptive.py'
+      - 'requirements-forecast.txt'
+      - '.github/workflows/adaptive.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-forecast.txt
+      - run: python -m pytest -q tests
+      - run: python -m railnet.adaptive --synthetic --output reports/demo_adaptive.json
+      - name: Download six months of public railway records
+        run: |
+          mkdir -p data
+          for month in 2026-05 2026-06 2026-07 2026-08 2026-09 2026-10; do
+            curl --fail --location --retry 2 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$month.csv.gz" -o "data/services-$month.csv.gz"
+            gzip -t "data/services-$month.csv.gz"
+          done
+      - name: Evaluate on October, unseen during development
+        run: python -m railnet.adaptive data/services-*.csv.gz --sample-mod 12 --output reports/historical_adaptive.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-benchmark
+          path: reports/*adaptive.json

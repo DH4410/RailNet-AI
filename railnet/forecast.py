@@ -118,7 +118,7 @@ def lagged_features(df, window=28, embargo=2):
         raise ValueError("Require a >=2-day embargo and a nonempty window")
     groups = [[], ["station"], ["station", "service_type", "operator"],
               ["station", "service_type", "operator", "hour"]]
-    days = list(df.groupby("day", sort=True))
+    days = [(pd.Timestamp(d), part) for d, part in df.groupby("day", sort=True)]
     counts = [defaultdict(lambda: np.zeros(3, dtype=np.int64)) for _ in groups]
     queue = deque()
     pointer = 0

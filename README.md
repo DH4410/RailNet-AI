@@ -94,3 +94,7 @@ python -m railnet.refunds scan examples/refund_journeys.csv --synthetic --as-of 
 This does not connect to your card or submit claims; use the official NS flow.
 
 Try `python -m railnet.predict --demo` for an individual scheduled-departure estimate. See the forecasting protocol for archive-backed queries and abstention rules.
+
+## v0.4 adaptive research experiment
+
+The first [real-data benchmark](https://github.com/DH4410/RailNet-AI/actions/runs/46152223125) completed on 87,130 held-out July departure observations. The global historical baseline had Brier 0.06428; rolling 0.06944; logistic 0.06877; boosted 0.06835. Boosted ROC AUC 0.6563 versus 0.5 for global. Better risk ranking did not establish better calibration. The selected logistic model's improvement over rolling had a 95% interval spanning zero. See [adaptive forecasting protocol](docs/ADAPTIVE.md) for a new six-month experiment with a later October holdout, shorter history windows, separate calibration and validation phases, baseline-inclusive selection, and drift diagnostics. Results of the new experiment are pending CI; it is not a live forecasting product.
