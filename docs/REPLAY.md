@@ -8,10 +8,11 @@ With the Python 3.12 environment from [the trajectory benchmark](TRAJECTORY_ABLA
 
 ```sh
 python -m railnet.trajectory_ablation --synthetic --model-dir models/demo --output reports/demo_trajectory.json
-python -m railnet.replay --synthetic --model-dir models/demo
+python -m railnet.replay --synthetic --model-dir models/demo --output reports/demo_replay.json
+python -m railnet.replay_report reports/demo_replay.json --output reports/demo_replay.html
 ```
 
-The first command requires a new output directory. The second loads the exported models (no retraining) and chooses an available observed origin on the synthetic test date.
+The first command requires a new output directory. The second loads the exported models (no retraining) and chooses an available observed origin on the synthetic test date. The third renders the JSON as a self-contained HTML report: open the generated file in a browser. It displays the scheduled and predicted arrivals, delay interval, selected model and observation counts in Amsterdam local time. No external scripts or services are used. Synthetic and historical output are explicitly distinguished.
 
 ## Historical replay
 
