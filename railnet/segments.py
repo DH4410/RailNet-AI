@@ -61,15 +61,8 @@ def flag(series):
     return series.fillna("").astype(str).str.strip().str.lower().map(FLAGS)
 
 
-def build_pairs(raw):
-    """Return all issueable next-station examples and separate label validity.
-
-    Order stops by scheduled arrival (or departure at an origin), not opaque IDs.
-    Reject a whole service if its stop order is ambiguous or an identifiable
-    stop is malformed. A late upstream departure can occur after the next
-    station's scheduled arrival; this is allowed. Target actual time is checked
-    only to determine retrospective label validity, never to construct features.
-    """
+def ordered_stops(raw):
+    """Validate identities and timetable order independently of actual outcomes."""
     required = set(COLUMNS.values())
     if not required.issubset(raw.columns):
         raise ValueError(f"Missing columns: {sorted(required-set(raw.columns))}")
@@ -103,6 +96,20 @@ def build_pairs(raw):
     audit["ordered_service_rows"] = len(d)
     if d.empty:
         raise ValueError("No unambiguous services")
+    return d, audit
+
+
+def build_pairs(raw):
+    """Return all issueable next-station examples and separate label validity.
+
+    Order stops by scheduled arrival (or departure at an origin), not opaque IDs.
+    Reject a whole service if its stop order is ambiguous or an identifiable
+    stop is malformed. A late upstream departure can occur after the next
+    station's scheduled arrival; this is allowed. Target actual time is checked
+    only to determine retrospective label validity, never to construct features.
+    """
+    d, audit = ordered_stops(raw)
+    keys = ["day", "service_id"]
     # shift(1) selects the immediately preceding scheduled stop, not the last
     # noncancelled stop. No bridging across skipped/cancelled/unknown stops.
     g = d.groupby(keys, sort=False)
@@ -142,7 +149,7 @@ def build_pairs(raw):
     return result
 
 
-def demo_stops(days=75, services_per_day=60):
+def demo_stops(days=75, services_per_day=60, stations=("A", "B", "C", "D")):
     """Deterministic simulated multi-stop services; not a Dutch timetable."""
     rng = np.random.default_rng(42)
     rows = []
@@ -151,7 +158,7 @@ def demo_stops(days=75, services_per_day=60):
             sid = f"{day.date()}-{i}"
             start = (day+pd.Timedelta(hours=6+i%15,minutes=i%5)).tz_localize("Europe/Amsterdam")
             delay = int(rng.poisson(3))
-            for j, station in enumerate(("A","B","C","D")):
+            for j, station in enumerate(stations):
                 scheduled = start+pd.Timedelta(minutes=j*12)
                 arr_delay = delay
                 delay = int(max(-1, delay+rng.integers(-2,3)))
@@ -159,6 +166,6 @@ def demo_stops(days=75, services_per_day=60):
                                  station=station, operator="demo", service_type="sprinter",
                                  arrival=scheduled.isoformat() if j else "",
                                  arrival_delay=str(arr_delay) if j else "", arrival_cancelled="false" if j else "",
-                                 departure=(scheduled+pd.Timedelta(minutes=2)).isoformat() if j<3 else "",
-                                 departure_delay=str(delay) if j<3 else "", departure_cancelled="false" if j<3 else ""))
+                                 departure=(scheduled+pd.Timedelta(minutes=2)).isoformat() if j<len(stations)-1 else "",
+                                 departure_delay=str(delay) if j<len(stations)-1 else "", departure_cancelled="false" if j<len(stations)-1 else ""))
     return pd.DataFrame(rows)
