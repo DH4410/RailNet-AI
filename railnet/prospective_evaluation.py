@@ -21,6 +21,7 @@ from .prediction_ledger import get_cohort, records
 from .prospective import stamp, seconds
 from .ns_snapshots import utc_now
 from .train_only import sha256
+from .monitoring import assess, protocol as monitoring_protocol
 
 FIELDS=("Service:RDT-ID","Service:Date","Service:Company","Service:Train number",
         "Stop:RDT-ID","Stop:Station code","Stop:Departure time",
@@ -103,7 +104,7 @@ def match_outcomes(items, rows):
 
 def summarize(rows):
     if not rows:
-        return {"rows":0,"model_mae_minutes":None,"persistence_mae_minutes":None,
+        return {"rows":0,"service_days":0,"model_mae_minutes":None,"persistence_mae_minutes":None,
                 "model_bias_minutes":None,"intervals":{str(c):None for c in COVERAGES}}
     n=len(rows)
     intervals={}
@@ -115,7 +116,7 @@ def summarize(rows):
                            "mean_width_minutes":sum(widths)/n,
                            "interval_score":sum(w+2*e/(1-c) for w,e in zip(widths,errors))/n}
     e=[r["p"]-r["y"] for r in rows]
-    return {"rows":n,"model_mae_minutes":sum(map(abs,e))/n,
+    return {"rows":n,"service_days":len({r["day"] for r in rows}),"model_mae_minutes":sum(map(abs,e))/n,
             "persistence_mae_minutes":sum(abs(r["baseline"]-r["y"]) for r in rows)/n,
             "model_bias_minutes":sum(e)/n,
             "model_rmse_minutes":math.sqrt(sum(x*x for x in e)/n),
@@ -181,24 +182,28 @@ def evaluate(cohort,items,outcomes,*,evaluated_at):
                                 not v[0]<=pred<=v[1] for v in bounds.values())):
                             raise ValueError("Invalid recorded prediction")
                         scored[h].append({"y":y,"p":pred,"baseline":baseline,
-                                          "intervals":bounds,"month":req["service_date"][:7]})
+                                          "intervals":bounds,"month":req["service_date"][:7],
+                                          "day":req["service_date"]})
             counts[h][disposition]=counts[h].get(disposition,0)+1
     results={}
     for h in HORIZONS:
         rows=scored[h]
         n=sum(counts[h].values())
         eligible=len(rows)+counts[h].get("abstained_completed_target",0)
+        months=sorted({r["month"] for r in rows})
+        monthly={m:summarize([r for r in rows if r["month"]==m]) for m in months}
+        monthly_late={m:summarize([r for r in rows if r["month"]==m and r["baseline"]>=5]) for m in months}
         results[str(h)]={"recorded_origins":n,"dispositions":counts[h],
             "scored_fraction_of_recorded":len(rows)/n if n else None,
             "estimate_coverage_among_matched_completed":len(rows)/eligible if eligible else None,
             "scores":summarize(rows),
             "already_late":summarize([r for r in rows if r["baseline"]>=5]),
             "other":summarize([r for r in rows if r["baseline"]<5]),
-            "by_service_month":{m:summarize([r for r in rows if r["month"]==m])
-                                for m in sorted({r["month"] for r in rows})}}
+            "by_service_month":monthly,"by_service_month_already_late":monthly_late,
+            "monthly_review":{m:assess(monthly[m],monthly_late[m]) for m in months}}
     return {"schema":"railnet-prospective-evaluation-1","cohort":cohort,
             "evaluated_at":now,"recorded_origins":len(items),"forecast_statuses":statuses,
-            "archive_audit":audit,"results":results,
+            "archive_audit":audit,"results":results,"monitoring_protocol":monitoring_protocol(),
             "evidence_status":"synthetic_only" if cohort["source_kind"]=="synthetic" else
                               "external_adapter_unverified",
             "limitations":"Conditional on matched completed arrivals and archive-confirmed origin within 60 seconds. Not a census of all trains. Adapter assertions and archive finality are not independently verified; no tuning or live accuracy claim."}
