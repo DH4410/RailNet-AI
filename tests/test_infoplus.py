@@ -330,3 +330,20 @@ def test_frozen_artifact_shadow_inference():
     shadow_infer(FrozenPredictor(path,"historical"),req,counts,
                  clock=lambda:datetime.fromisoformat(DAY+"T12:05:13+00:00"))
     assert counts["shadow:estimated"]==4
+
+
+def test_single_letter_station_supported_through_live_reconciliation():
+    from railnet.live_evaluation import identity
+    def rename(frames):
+        xml=gzip.decompress(frames[1]).replace(
+            b"<StationCode>UT</StationCode>",b"<StationCode>G</StationCode>").replace(
+            b"<StationCode>ASD</StationCode>",b"<StationCode>O</StationCode>")
+        return [frames[0],gzip.compress(xml)]
+    r=Reconciler()
+    r.ingest(rename(schedule()),SCHED_RECEIVED)
+    req=r.ingest(rename(departure()),DEPART_RECEIVED)
+    assert req is not None
+    assert req["stops"][req["origin_index"]]["station"]=="G"
+    rows=feature_rows(req)
+    assert rows.loc[rows.horizon.eq(1),"leg"].iloc[0]=="G>O"
+    assert identity("O","123","NS",req["stops"][1]["arrival"])[0]=="O"

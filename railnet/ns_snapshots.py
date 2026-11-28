@@ -22,7 +22,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 ENDPOINT = "https://gateway.apiportal.ns.nl/reisinformatie-api/api/v2/departures"
 PROVIDER = "ns-reisinformatie-v2"
 MAX_BYTES = 2_000_000
-STATION = re.compile(r"[A-Z0-9]{2,10}\Z")
+STATION = re.compile(r"(?:[A-Z]|[A-Z0-9]{2,10})\Z")
 
 
 class FeedError(RuntimeError):
@@ -49,7 +49,10 @@ def utc_now():
 def station_code(value):
     if not isinstance(value,str):
         raise ValueError("Invalid station code")
-    value=value.strip().upper()
+    value=value.strip()
+    if not value.isascii():
+        raise ValueError("Invalid station code")
+    value=value.upper()
     if not STATION.fullmatch(value):
         raise ValueError("Invalid station code")
     return value

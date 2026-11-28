@@ -135,3 +135,16 @@ def test_reject_oversized_invalid_json_and_redirects():
             fetch("UT","test",opener=FakeTransport(body),clock=clock)
     with pytest.raises(FeedError,match="redirect"):
         NoRedirect().redirect_request(None,None,302,"",{},"https://example.invalid")
+
+
+def test_station_codes_include_valid_single_letter_archive_identities():
+    from railnet.ns_snapshots import station_code
+    from railnet.live_evaluation import identity
+    for code in ("G","O"):
+        assert station_code(code.lower())==code
+        p=normalize(payload(),code,"2026-11-28T12:55Z","2026-11-28T12:56Z")
+        assert p["station"]==code
+        assert identity(code,"123","NS","2026-11-28T13:00Z")[0]==code
+    for code in ("","1","../x","A B","A"*11,"\u0131","\u00df"):
+        with pytest.raises(ValueError,match="station code"):
+            station_code(code)
