@@ -115,13 +115,34 @@ class Reconciler:
                     "note":"Noncausal end-state audit only; never used to generate or reissue forecasts."}}
 
 
-def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,cohort_id=None):
+def shadow_infer(predictor,req,counts,*,clock=utc_now):
+    """Technical live inference only: no outcomes, raw predictions or persistent records."""
+    counts["shadow_attempts"]+=1
+    try:
+        result=predictor.predict(req,decision_time=clock().isoformat())
+    except ValueError:
+        counts["shadow_rejected"]+=1
+        return
+    counts["shadow_successful_calls"]+=1
+    recorded_at=stamp(clock().isoformat())
+    for item in result["forecasts"]:
+        status=item["status"]
+        if status=="estimated" and stamp(item["predicted_arrival"])<=recorded_at:
+            status="noncausal_at_completion"
+        counts["shadow:"+status]+=1
+        counts[f"shadow:h{item['horizon']}:{status}"]+=1
+
+
+def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,cohort_id=None,
+            shadow_predictor=None):
     """Connect once, bounded in wall time and received messages, then close."""
     if not 1<=duration_seconds<=300 or not 1<=max_messages<=50000:
         raise ValueError("Use 1–300 seconds and 1–50000 messages")
     if any(v is not None for v in (conn,predictor,cohort_id)) and not all(
         v is not None for v in (conn,predictor,cohort_id)):
         raise ValueError("Ledger mode requires database, model and cohort together")
+    if shadow_predictor is not None and (conn is not None or shadow_predictor.manifest["source_kind"]!="historical"):
+        raise ValueError("Shadow mode requires a historical model and no ledger")
     if conn is not None:
         cohort=get_cohort(conn,cohort_id)
         now=stamp(utc_now().isoformat())
@@ -156,11 +177,14 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
                         reconciler.counts["forecast:"+p["status"]]+=1
                 except (ValueError,sqlite3.IntegrityError):
                     reconciler.counts["ledger_rejected"]+=1
+            elif req is not None and shadow_predictor is not None:
+                shadow_infer(shadow_predictor,req,reconciler.counts)
     finally:
         sock.close()
         ctx.term()
     return {"schema":"railnet-infoplus-capture-1","provider":PROVIDER,
-            "mode":"diagnostic" if conn is None else "unverified_adapter_cohort",
+            "mode":"shadow_diagnostic" if shadow_predictor is not None else ("diagnostic" if conn is None else "unverified_adapter_cohort"),
+            "shadow_model_sha256":shadow_predictor.bundle_sha256 if shadow_predictor is not None else None,
             "elapsed_seconds":round(time.monotonic()-start,3),**reconciler.summary(),
             "limitations":"Provider-reported completed status, not independent ground truth. Best-effort feed may lose messages. Diagnostic counts are not forecast accuracy."}
 
@@ -197,11 +221,14 @@ def main(argv=None):
     a.add_argument("--output",type=Path)
     a.add_argument("--db",type=Path)
     a.add_argument("--model-dir",type=Path)
+    a.add_argument("--shadow-model-dir",type=Path,help="Frozen model; publish aggregate inference status counts only")
     a.add_argument("--cohort")
     args=a.parse_args(argv)
     options=(args.db,args.model_dir,args.cohort)
     if any(options) and not all(options):
         a.error("Supply all of --db, --model-dir and --cohort, or none")
+    if args.shadow_model_dir and any(options):
+        a.error("Shadow inference and registered ledger modes are mutually exclusive")
     with subscriber_lock(Path("data/infoplus-subscriber.lock")):
         if all(options):
             if not args.db.is_file():
@@ -211,7 +238,8 @@ def main(argv=None):
                 result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages,
                                conn=conn,predictor=predictor,cohort_id=args.cohort)
         else:
-            result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages)
+            shadow=FrozenPredictor(args.shadow_model_dir,"historical") if args.shadow_model_dir else None
+            result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages,shadow_predictor=shadow)
     output=json.dumps(result,indent=2,allow_nan=False)+"\n"
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True)
