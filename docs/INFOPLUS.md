@@ -4,6 +4,7 @@
 
 - [GOVI realtime feed access](https://govi.nu/realtime.html): the public best-effort NS InfoPlus ZeroMQ stream, DVS4 and RIT5 envelopes. Fair use permits at most one connection per consumer per stream. Use registered access and follow the current provider agreement for production.
 - [NS DVS publication rules v2.1, 30 August 2023](https://data.ndovloket.nl/docs/infoplus/DVS/Publicatiedocument%20DVS%20voor%20NDOV_2.1%20.pdf), section 4.3: raw train status 5 is departed, while status 0/1/2 is unknown/approaching/at station. The publication rules allow display software to synthesize a departed status after a timeout; **RailNet never does this**. Modification 32 denotes a cancelled departure; 50–52 can describe non-realtime/mixed/replacement services. Those reports are excluded.
+- [Official RIT v5 schema archive](https://data.ndovloket.nl/docs/infoplus/RIT/RIT-v5-wsdl-xsd.zip): [schema audit run](https://github.com/DH4410/RailNet-AI/actions/runs/46184027600) verified the product namespace urn:ns:cdm:reisinformatie:data:rit:5 (archive SHA-256 969d78adb283ea48fa8c4b0b41b1caba9d365e42a8545d65be04d61eed921879). Parser validates the exact envelope-specific namespaces.
 - [GoTrain source](https://github.com/rijdendetreinen/gotrain/tree/140a0f50fea9d90843fdb17b96b4efcc67e9b258): reference for gzip multipart envelope, raw DVS/RIT XML field structure and planned-vs-current timetable semantics. The independent Python implementation does not embed or copy GoTrain source. Its REST output omits some raw flags, so a REST departure record is not sufficient here.
 - [Rijden de Treinen archive data dictionary](https://www.rijdendetreinen.nl/en/open-data/train-archive), CC BY 4.0: train type names, operator, service-date identity, planned timestamps and integer-minute outcome delays. The public source archives derive from related provider data, not independent sensor ground truth.
 
@@ -40,3 +41,7 @@ This optional local path uses the frozen predictor and append-only ledger; no tr
 ## Validation
 
 Generated test fixtures cover status, missing and contradictory delay, unsupported flags, schedule expiration, renumbering, out-of-order and conflicting versions, duplicate origins, gzip/XML bounds and future-delay isolation. An optional fixed-artifact test exercises the whole DVS/RIT-to-model-to-ledger path on fabricated messages without retraining. No test fixture is real train movement evidence. The connectivity diagnostic is separate and must not be presented as model-performance validation.
+
+## First real-feed diagnostic
+
+[Run 46183883911](https://github.com/DH4410/RailNet-AI/actions/runs/46183883911) received 295 messages in 45 seconds: 250 DVS messages, 21 eligible departure reports, 219 not-departed reports, and 45 RIT namespace rejections. No timetable was matched and no model prediction was recorded. The namespace issue was traced to the official RIT v5 schema and corrected; the follow-up diagnostic is separate and does not tune the model.
