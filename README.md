@@ -6,7 +6,9 @@
 - [Adaptive day-ahead risk (v0.4)](docs/ADAPTIVE.md): six-month chronological experiment with separate calibration and model selection; [verified October results](docs/ADAPTIVE_RESULTS_2026_10.md) beat the stationary global baseline by approximately 2.22% in Brier score over 143,547 held-out departures.
 - [Next-station arrival delay (v0.5)](docs/NOWCAST.md): upstream observations, segment delay baselines, absolute-error gradient boosting, and calibrated prediction intervals. [Verified October results](docs/NOWCAST_RESULTS_2026_10.md): 0.406 min MAE across 136,447 completed next-station arrivals, 3.08% below delay persistence.
 
-- [Multi-horizon forecasting (v0.6)](docs/MULTIHORIZON.md): CatBoost residual quantiles, 1/2/3/5-station targets, conditional prediction intervals and a new April 2026 test period. Benchmark in progress; no new accuracy claim yet.
+- [Multi-horizon forecasting (v0.6)](docs/MULTIHORIZON.md): CatBoost residual quantiles, 1/2/3/5-station targets, conditional prediction intervals and a new April 2026 test period. [Verified April results](docs/MULTIHORIZON_RESULTS_2026_04.md): CatBoost residual forecasts beat persistence by 8.27–16.36% in MAE across 209,054 held-out forecast observations (1, 2, 3 and 5 scheduled stops ahead).
+
+- [Network-aware forecasting foundation](docs/NETWORK.md): training-only station topology, strict observed-event windows and focal-train exclusion. The feature tests passed; the graph-context model ablation has not been run.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
