@@ -1,0 +1,45 @@
+name: RailNet portable forecast demo
+on:
+  push:
+    paths:
+      - 'railnet/replay.py'
+      - 'railnet/replay_report.py'
+      - 'railnet/trajectory_ablation.py'
+      - '.github/workflows/replay-demo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-replay-demo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONHASHSEED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-horizon.txt
+            requirements-forecast.txt
+      - run: python -m pip install -r requirements-horizon.txt
+      - name: Train clearly labeled synthetic demo models
+        run: python -m railnet.trajectory_ablation --synthetic --iterations 20 --model-dir models/demo --output reports/demo_trajectory.json
+      - name: Load native model and forecast from an observed synthetic departure
+        run: python -m railnet.replay --synthetic --model-dir models/demo --output reports/demo_replay.json
+      - name: Render self-contained offline report
+        run: python -m railnet.replay_report reports/demo_replay.json --output reports/demo_replay.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-forecast-demo
+          path: |
+            reports/demo_replay.json
+            reports/demo_replay.html
+          if-no-files-found: error
