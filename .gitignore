@@ -13,3 +13,7 @@ private/
 models/
 *.cbm
 catboost_info/
+
+# Receiver keys must remain local.
+*.pem
+*.key
