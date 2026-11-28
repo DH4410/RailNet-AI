@@ -1,0 +1,6 @@
+# Reproducible CPU environment for the multi-horizon experiment (Python 3.12).
+-r requirements-forecast.txt
+numpy==2.2.6
+pandas==2.3.3
+scikit-learn==1.7.2
+catboost==1.2.8
