@@ -1,0 +1,63 @@
+name: RailNet trajectory ablation benchmark
+on:
+  push:
+    paths:
+      - 'railnet/trajectory_ablation.py'
+      - 'railnet/trajectory.py'
+      - 'railnet/network.py'
+      - 'railnet/network_ablation.py'
+      - 'railnet/horizons.py'
+      - 'railnet/multihorizon.py'
+      - 'railnet/segments.py'
+      - 'railnet/intervals.py'
+      - 'tests/test_trajectory_ablation.py'
+      - 'requirements-horizon.txt'
+      - 'requirements-forecast.txt'
+      - '.github/workflows/trajectory-ablation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-trajectory-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONHASHSEED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-horizon.txt
+            requirements-forecast.txt
+      - run: python -m pip install -r requirements-horizon.txt
+      - run: python -m pytest -q tests
+      - run: python -m railnet.trajectory_ablation --synthetic --output reports/demo_trajectory.json --model-dir models/demo
+      - name: Download May through August 2025 public railway records
+        run: |
+          mkdir -p data
+          for month in 2025-05 2025-06 2025-07 2025-08; do
+            curl --fail --location --retry 2 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$month.csv.gz" -o "data/services-$month.csv.gz"
+            gzip -t "data/services-$month.csv.gz"
+          done
+      - name: Evaluate frozen trajectory variants on August
+        run: python -m railnet.trajectory_ablation data/services-*.csv.gz --context-mod 4 --target-mod 24 --output reports/historical_trajectory.json --model-dir models/historical
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trajectory-ablation-metrics
+          path: reports/*trajectory.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: trajectory-research-models
+          path: models/
+          if-no-files-found: error
