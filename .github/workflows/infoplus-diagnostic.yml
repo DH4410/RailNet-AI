@@ -1,0 +1,38 @@
+name: RailNet InfoPlus connectivity diagnostic
+on:
+  push:
+    paths:
+      - '.github/workflows/infoplus-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-infoplus-single-subscriber
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-live.txt
+            requirements-horizon.txt
+            requirements-forecast.txt
+      - run: python -m pip install -r requirements-live.txt
+      - run: python -m pytest -q tests/test_infoplus.py
+      - name: One bounded public best-effort connection (aggregate diagnostics only)
+        run: python -m railnet.infoplus_capture --duration-seconds 45 --max-messages 3000 --output reports/infoplus_diagnostic.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infoplus-diagnostic
+          path: reports/infoplus_diagnostic.json
+          if-no-files-found: warn
