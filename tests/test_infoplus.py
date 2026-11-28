@@ -13,7 +13,8 @@ DEPART_RECEIVED=DAY+"T12:05:12.000000+00:00"
 
 
 def frame(envelope,product,body,produced):
-    xml=f"""<PutReisInformatieBoodschapIn xmlns="urn:ndov:cdm:trein:reisinformatie:data:4">
+    ns="urn:ns:cdm:reisinformatie:data:rit:5" if envelope==RIT else "urn:ndov:cdm:trein:reisinformatie:data:4"
+    xml=f"""<PutReisInformatieBoodschapIn xmlns="{ns}">
     <{product} TimeStamp="{DAY}T{produced}Z">{body}</{product}>
     </PutReisInformatieBoodschapIn>"""
     return [envelope,gzip.compress(xml.encode())]
@@ -201,3 +202,13 @@ def test_frozen_artifact_raw_feed_to_ledger():
         assert list(records(conn,"fixture"))==[out]
         assert all(p["status"]=="estimated" for p in out["prediction"]["forecasts"])
         assert all(p["model"]=="timetable_catboost" for p in out["prediction"]["forecasts"])
+
+
+def test_product_namespace_is_specific_to_the_published_envelope():
+    from railnet.infoplus import PRODUCT_NAMESPACES
+    for envelope,frames in ((DVS,departure()),(RIT,schedule())):
+        raw=gzip.decompress(frames[1])
+        assert PRODUCT_NAMESPACES[envelope].encode() in raw
+        bad=raw.replace(PRODUCT_NAMESPACES[envelope].encode(),b"urn:unrecognized:namespace")
+        with pytest.raises(Rejected,match="namespace"):
+            unpack([envelope,gzip.compress(bad)])

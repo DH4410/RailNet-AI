@@ -20,6 +20,8 @@ from .ns_snapshots import station_code
 
 DVS=b"/RIG/InfoPlusDVSInterface4"
 RIT=b"/RIG/InfoPlusRITInterface5"
+PRODUCT_NAMESPACES={DVS:"urn:ndov:cdm:trein:reisinformatie:data:4",
+                    RIT:"urn:ns:cdm:reisinformatie:data:rit:5"}
 ENDPOINT="tcp://pubsub.besteffort.ndovloket.nl:7664"
 PROVIDER="ndov-infoplus-raw"
 MAX_COMPRESSED=1_000_000
@@ -149,7 +151,7 @@ def unpack(frames):
         fail("unsupported_xml_root")
     tag="ReisInformatieProductDVS" if frames[0]==DVS else "ReisInformatieProductRitInfo"
     product=one(root,tag)
-    if not product.tag.startswith("{urn:ndov:cdm:trein:reisinformatie:data:"):
+    if product.tag!="{"+PRODUCT_NAMESPACES[frames[0]]+"}"+tag:
         fail("unsupported_product_namespace")
     return frames[0],product,hashlib.sha256(raw).hexdigest()
 
