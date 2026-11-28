@@ -8,8 +8,8 @@ The origin departure itself is the current observation, as in v0.6/v0.7. Join fe
 
 Regression tests check future-outcome isolation, strict event-time boundaries, cancelled observations, dwell arithmetic, input alignment and service boundaries.
 
-## Next experiment
+## Matched model experiment
 
-Compare a timetable/current-delay residual model, that model plus prior within-train trajectory, and the trajectory model plus network context on another declared historical holdout. Use the same model budget and report incremental MAE and uncertainty improvements by horizon. Do not select based on an already inspected test period.
+The [v0.8 trajectory ablation](TRAJECTORY_ABLATION.md) compares matched timetable, graph, trajectory and combined models on a separate historical period. Use the same model budget and report incremental MAE and uncertainty improvements by horizon. Do not select based on an already inspected test period.
 
-These features are derived from finalized archives, not a timestamped real-time feed. The two-minute availability buffer is a modeling assumption. This module has not yet been integrated into a trained forecasting model or validated for live use.
+These features are derived from finalized archives, not a timestamped real-time feed. The two-minute availability buffer is a modeling assumption. The extractor is integrated into the v0.8 research training and [replay](REPLAY.md) pipeline, but it is not validated for live use.
