@@ -2,7 +2,7 @@
 
 ## Current GitHub implementation: v0.3 forecasting benchmark
 
-The runnable delay-prediction code and six regression tests are now in this repository. See [forecasting protocol and commands](docs/FORECAST.md). The previous v0.1/v0.2 routing and refund implementations described below are retained in the local full release archive, not yet published here. The benchmark evaluates three-class day-ahead departure risk against global, rolling, logistic and gradient boosting models. Its first results are synthetic only; real-data evaluation remains pending.
+The runnable delay-prediction code and nine regression tests are now in this repository. See [forecasting protocol and commands](docs/FORECAST.md). The previous v0.1/v0.2 routing and refund implementations described below are retained in the local full release archive, not yet published here. The benchmark evaluates three-class day-ahead departure risk against global, rolling, logistic and gradient boosting models. Its first results are synthetic only; real-data evaluation remains pending.
 
 **An offline research prototype for probabilistic railway journey planning.**
 
@@ -92,3 +92,5 @@ python -m railnet.refunds scan examples/refund_journeys.csv --synthetic --as-of 
 ```
 
 This does not connect to your card or submit claims; use the official NS flow.
+
+Try `python -m railnet.predict --demo` for an individual scheduled-departure estimate. See the forecasting protocol for archive-backed queries and abstention rules.

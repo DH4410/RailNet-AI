@@ -23,3 +23,7 @@ python -m railnet.forecast data/services-2026-05.csv.gz data/services-2026-06.cs
 ## Next validation gates
 
 Evaluate multiple seasons, station-specific metrics, missing-label and archive revisions, timestamped weather and incident features, calibration on an untouched later month, and inference with a data freshness contract. No live predictions or refund actions are made by this module.
+
+## Individual scheduled-departure estimates
+
+`python -m railnet.predict --demo` prints a clearly labeled synthetic example. For a retrospective public-archive query, pass archive inputs followed by `--source-kind historical --station HFD --operator NS --service-type Sprinter --departure 2026-07-30T08:00:00+02:00`. Use actual archive station codes and a known scheduled time. The rolling candidate only sees D-28 through D-2, and abstains when recent or contextual history is inadequate. No real-time timetable is fetched; the query does not validate that a scheduled train exists. These are unvalidated estimates, not travel advice.

@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - 'railnet/forecast.py'
+      - 'railnet/predict.py'
+      - 'tests/test_predict.py'
       - 'tests/test_forecast.py'
       - 'requirements-forecast.txt'
       - '.github/workflows/forecast.yml'
@@ -22,8 +24,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements-forecast.txt
-      - run: python -m pytest -q tests/test_forecast.py
+      - run: python -m pytest -q tests/test_forecast.py tests/test_predict.py
       - run: python -m railnet.forecast --synthetic --output reports/demo_forecast.json
+      - run: python -m railnet.predict --demo
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-forecast
