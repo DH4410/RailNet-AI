@@ -1,6 +1,6 @@
 # RailNet AI
 
-## Current GitHub implementation: v0.8 research forecasting
+## Current GitHub implementation: v0.9 generalization-first forecasting
 
 - [Day-ahead disruption risk (v0.3)](docs/FORECAST.md): verified historical archive benchmark, with the global historical baseline still strongest on July's Brier score.
 - [Adaptive day-ahead risk (v0.4)](docs/ADAPTIVE.md): six-month chronological experiment with separate calibration and model selection; [verified October results](docs/ADAPTIVE_RESULTS_2026_10.md) beat the stationary global baseline by approximately 2.22% in Brier score over 143,547 held-out departures.
@@ -14,8 +14,12 @@
 
 - [Within-train trajectory features](docs/TRAJECTORY.md): recent upstream delays, time recovery, and observed dwell, with causal availability checks. Feature extraction and its regression tests passed.
 
-- [Trajectory + network ablation (v0.8)](docs/TRAJECTORY_ABLATION.md): four matched CatBoost variants, delay-risk-stratified conformal calibration and a separate August 2025 holdout. Historical validation is running.
+- [Trajectory + network ablation (v0.8)](docs/TRAJECTORY_ABLATION.md): four matched CatBoost variants, delay-risk-stratified conformal calibration and a separate August 2025 holdout. [Verified August results](docs/TRAJECTORY_RESULTS_2025_08.md): selected models improved MAE versus persistence, but the added features were inconsistent and late-train intervals undercovered.
 - [Portable model replay](docs/REPLAY.md): native model exports with checksums, frozen per-horizon selections and calibrated intervals; replay archived observed departures without retraining. Saved-model replay and offline HTML report regression tests passed.
+
+- [Generalization-first forecasting (v0.9)](docs/GENERALIZATION.md): three rolling development months, conservative complexity gates and a two-month holdout. [Verified March–April results](docs/GENERALIZATION_RESULTS_2025_03_04.md): timetable CatBoost selected at every horizon; 6.13–16.27% lower MAE than persistence on 206,997 held-out forecasts. Nominal 90% intervals achieved at least 90% empirical coverage for already-late trains in both months at all four horizons.
+- [Holdout-free model export and replay](docs/FROZEN_MODEL.md): the export workflow never downloads the final test archives; saved models are checksummed and the replay loader checks the frozen selection and feature contract.
+- [Point-in-time live-data foundation](docs/LIVE_DATA.md): authorized NS departure-board snapshots, freshness checks and strict later archive matching. Mock-data validation only; no live account or continuous collection is connected.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
@@ -41,6 +45,9 @@ python -m railnet.network_ablation --synthetic
 python -m railnet.trajectory_ablation --synthetic --model-dir models/demo
 python -m railnet.replay --synthetic --model-dir models/demo --output reports/demo_replay.json
 python -m railnet.replay_report reports/demo_replay.json --output reports/demo_replay.html
+python -m railnet.generalization --synthetic
+python -m railnet.train_only --synthetic --model-dir models/demo-v09
+python -m railnet.generalization_replay --synthetic --model-dir models/demo-v09
 ```
 
 All demos use explicitly labeled generated fixtures. For the public historical datasets, follow the linked experiment protocols and see the [GitHub Actions runs](https://github.com/DH4410/RailNet-AI/actions). The following v0.1/v0.2 instructions apply **only to the separately distributed local archive**, not to the current GitHub checkout.
