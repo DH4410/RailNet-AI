@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from io import BytesIO
 import gzip
+import hashlib
 import re
 import xml.etree.ElementTree as ET
 
@@ -146,7 +147,10 @@ def unpack(frames):
     if local(root.tag)!="PutReisInformatieBoodschapIn":
         fail("unsupported_xml_root")
     tag="ReisInformatieProductDVS" if frames[0]==DVS else "ReisInformatieProductRitInfo"
-    return frames[0],one(root,tag),digest({"xml_sha256":__import__("hashlib").sha256(raw).hexdigest()})
+    product=one(root,tag)
+    if not product.tag.startswith("{urn:ndov:cdm:trein:reisinformatie:data:"):
+        fail("unsupported_product_namespace")
+    return frames[0],product,hashlib.sha256(raw).hexdigest()
 
 
 def header(product,received,max_age):
@@ -243,7 +247,9 @@ def combine(departure,schedule,*,source_kind="external_adapter"):
     received=departure["received_at"]
     # A schedule must have been received before the event message. Never wait
     # for a future schedule then pretend it was available at first receipt.
-    if not 0<=seconds(received,schedule["received_at"])<=MAX_RIT_AGE or schedule["expires_at"]<=received:
+    if (not 0<=seconds(received,schedule["received_at"])<=MAX_RIT_AGE or
+        not 0<=seconds(received,schedule["produced_at"])<=MAX_RIT_AGE or
+        schedule["expires_at"]<=received):
         fail("schedule_not_available")
     idx=[i for i,s in enumerate(schedule["stops"]) if s["station"]==departure["station"]
          and s["departure"]==departure["scheduled_departure"]]
