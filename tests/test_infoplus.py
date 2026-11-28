@@ -224,3 +224,19 @@ def test_foreign_namespace_cannot_supply_required_delay_or_schedule_fields():
     raw=gzip.decompress(frames[1]).replace(b"<RitInfo>",b'<RitInfo xmlns="urn:untrusted">')
     with pytest.raises(Rejected,match="mixed_product_namespace"):
         parse_rit([RIT,gzip.compress(raw)])
+
+
+def test_subscriber_lock_prevents_overlapping_local_runs(tmp_path):
+    from railnet.infoplus_capture import subscriber_lock
+    p=tmp_path/"data"/"subscriber.lock"
+    with subscriber_lock(p):
+        assert p.is_file()
+        with pytest.raises(ValueError,match="subscriber lock"):
+            with subscriber_lock(p):
+                pytest.fail("Second subscriber acquired lock")
+        assert p.is_file()
+    assert not p.exists()
+    with pytest.raises(RuntimeError):
+        with subscriber_lock(p):
+            raise RuntimeError("fixture failure")
+    assert not p.exists()
