@@ -18,8 +18,10 @@
 - [Portable model replay](docs/REPLAY.md): native model exports with checksums, frozen per-horizon selections and calibrated intervals; replay archived observed departures without retraining. Saved-model replay and offline HTML report regression tests passed.
 
 - [Generalization-first forecasting (v0.9)](docs/GENERALIZATION.md): three rolling development months, conservative complexity gates and a two-month holdout. [Verified March–April results](docs/GENERALIZATION_RESULTS_2025_03_04.md): timetable CatBoost selected at every horizon; 6.13–16.27% lower MAE than persistence on 206,997 held-out forecasts. Nominal 90% intervals achieved at least 90% empirical coverage for already-late trains in both months at all four horizons.
-- [Holdout-free model export and replay](docs/FROZEN_MODEL.md): the export workflow never downloads the final test archives; saved models are checksummed and the replay loader checks the frozen selection and feature contract.
+- [Holdout-free model export and replay](docs/FROZEN_MODEL.md): [verified training-only artifact](https://github.com/DH4410/RailNet-AI/actions/runs/46156101137) independently selected timetable CatBoost at every horizon with zero final-test rows loaded. Saved models are checksummed and replay checks the frozen feature contract.
 - [Point-in-time live-data foundation](docs/LIVE_DATA.md): authorized NS departure-board snapshots, freshness checks and strict later archive matching. Mock-data validation only; no live account or continuous collection is connected.
+
+- [Prospective validation infrastructure](docs/PROSPECTIVE.md): confirmed-event input contract, registered append-only prediction cohorts, strict later outcome matching, and fixed manual drift-review thresholds. The v0.9 model remains frozen. An authenticated completed-event adapter and prospective live data are still required.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
