@@ -1,0 +1,45 @@
+name: RailNet frozen model contract check
+on:
+  push:
+    paths:
+      - 'railnet/prospective.py'
+      - 'railnet/prediction_ledger.py'
+      - 'railnet/prospective_evaluation.py'
+      - 'railnet/monitoring.py'
+      - 'tests/test_prospective*.py'
+      - 'tests/test_monitoring.py'
+      - 'tests/test_frozen_artifact.py'
+      - '.github/workflows/frozen-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: railnet-frozen-contract-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONHASHSEED: '0'
+      RAILNET_HISTORICAL_BUNDLE: models/reference-v09
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-horizon.txt
+      - run: python -m pip install -r requirements-horizon.txt
+      - name: Fetch fixed research artifact from the verified training-only run
+        uses: actions/download-artifact@v4
+        with:
+          name: research-v09-holdout-free-models
+          path: models/reference-v09
+          run-id: 46156101137
+          github-token: ${{ github.token }}
+      - name: Verify native model, inference and prospective ledger contracts
+        run: python -m pytest -q tests/test_frozen_artifact.py tests/test_prospective.py tests/test_prospective_evaluation.py tests/test_monitoring.py
