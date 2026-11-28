@@ -156,3 +156,48 @@ def test_successful_ingest_counts_and_duplicate_schedule_keeps_first_receipt():
     req=r.ingest(departure(),DEPART_RECEIVED)
     assert req["schedule_received_at"]==SCHED_RECEIVED
     assert r.summary()["counts"]["reconciled_requests"]==1
+
+
+def test_adapter_evidence_is_bound_to_matching_input():
+    from copy import deepcopy
+    from railnet.prediction_ledger import validate_evidence
+    r=Reconciler()
+    r.ingest(schedule(),SCHED_RECEIVED)
+    req=r.ingest(departure(),DEPART_RECEIVED)
+    evidence=r.last_evidence
+    validate_evidence(req,evidence)
+    assert len(evidence["dvs_sha256"])==len(evidence["rit_sha256"])==64
+    bad=deepcopy(evidence)
+    bad["rit_produced_at"]=DAY+"T12:06:00Z"
+    with pytest.raises(ValueError,match="contradict"):
+        validate_evidence(req,bad)
+    bad=deepcopy(evidence)
+    bad["dvs_sha256"]="invalid"
+    with pytest.raises(ValueError,match="checksum"):
+        validate_evidence(req,bad)
+    r.ingest(departure(),DEPART_RECEIVED)
+    assert r.last_evidence is None
+
+
+def test_frozen_artifact_raw_feed_to_ledger():
+    import os
+    import sqlite3
+    from railnet.prospective import FrozenPredictor
+    from railnet.prediction_ledger import register,record,records
+    path=os.environ.get("RAILNET_HISTORICAL_BUNDLE")
+    if not path:
+        pytest.skip("Optional fixed historical artifact contract test")
+    predictor=FrozenPredictor(path,"historical")
+    # Fabricated provider messages; not a genuine prospective cohort.
+    r=Reconciler()
+    r.ingest(schedule(),SCHED_RECEIVED)
+    req=r.ingest(departure(),DEPART_RECEIVED)
+    with sqlite3.connect(":memory:") as conn:
+        register(conn,predictor,"ndov-infoplus-raw","fixture",DAY+"T12:00Z",
+                 DAY+"T13:00Z",clock=lambda:datetime.fromisoformat(DAY+"T11:59:00+00:00"))
+        out=record(conn,predictor,"fixture",req,evidence=r.last_evidence,
+                   clock=lambda:datetime.fromisoformat(DAY+"T12:05:13+00:00"))
+        assert out["adapter_evidence"]==r.last_evidence
+        assert list(records(conn,"fixture"))==[out]
+        assert all(p["status"]=="estimated" for p in out["prediction"]["forecasts"])
+        assert all(p["model"]=="timetable_catboost" for p in out["prediction"]["forecasts"])
