@@ -24,6 +24,7 @@ from .train_only import sha256
 
 FIELDS=("Service:RDT-ID","Service:Date","Service:Company","Service:Train number",
         "Stop:RDT-ID","Stop:Station code","Stop:Departure time",
+        "Stop:Departure delay","Stop:Departure cancelled",
         "Stop:Arrival time","Stop:Arrival delay","Stop:Arrival cancelled")
 
 
@@ -82,16 +83,16 @@ def match_outcomes(items, rows):
                 matched.pop(k,None)
                 continue
             info={"service":service,"stop":stop}
-            if kind=="target":
-                cancelled=archive_flag(r.get("Stop:Arrival cancelled"))
-                delay=numeric(r.get("Stop:Arrival delay"))
-                actual=None
-                if cancelled is False and delay is not None:
-                    try:
-                        actual=stamp((datetime.fromisoformat(k[-1])+timedelta(minutes=delay)).isoformat())
-                    except (OverflowError,ValueError):
-                        delay=None
-                info.update(cancelled=cancelled,delay=delay,actual=actual)
+            prefix="Stop:Arrival" if kind=="target" else "Stop:Departure"
+            cancelled=archive_flag(r.get(prefix+" cancelled"))
+            delay=numeric(r.get(prefix+" delay"))
+            actual=None
+            if cancelled is False and delay is not None:
+                try:
+                    actual=stamp((datetime.fromisoformat(k[-1])+timedelta(minutes=delay)).isoformat())
+                except (OverflowError,ValueError):
+                    delay=None
+            info.update(cancelled=cancelled,delay=delay,actual=actual)
             matched[k]=info
     audit.update(unique_origins=len(origin),unique_targets=len(target),
                  ambiguous_origins=len(bad_origin),ambiguous_targets=len(bad_target),
@@ -131,6 +132,8 @@ def evaluate(cohort,items,outcomes,*,evaluated_at):
     statuses={}
     for item in items:
         req=item["request"]
+        if req["source_kind"]!=cohort["source_kind"]:
+            raise ValueError("Recorded source differs from cohort")
         s=req["stops"][req["origin_index"]]
         common=(req["train_number"],req["operator"])
         ko=key(req["service_date"],s["station"],*common,s["departure"])
@@ -153,6 +156,8 @@ def evaluate(cohort,items,outcomes,*,evaluated_at):
                 elif (origin[ko]["service"]!=target[kt]["service"] or
                       origin[ko]["stop"]==target[kt]["stop"]):
                     disposition="different_archive_service"
+                elif origin[ko]["actual"] is None or abs(seconds(origin[ko]["actual"],req["departure"]["event_time"]))>60:
+                    disposition="origin_observation_mismatch"
                 else:
                     label=target[kt]
                     if label["cancelled"] is True:
@@ -196,7 +201,7 @@ def evaluate(cohort,items,outcomes,*,evaluated_at):
             "archive_audit":audit,"results":results,
             "evidence_status":"synthetic_only" if cohort["source_kind"]=="synthetic" else
                               "external_adapter_unverified",
-            "limitations":"Conditional on matched completed arrivals. Not a census of all trains. Adapter assertions and archive finality are not independently verified; no tuning or live accuracy claim."}
+            "limitations":"Conditional on matched completed arrivals and archive-confirmed origin within 60 seconds. Not a census of all trains. Adapter assertions and archive finality are not independently verified; no tuning or live accuracy claim."}
 
 
 def main(argv=None):

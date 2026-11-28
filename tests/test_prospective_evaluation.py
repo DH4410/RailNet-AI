@@ -40,7 +40,8 @@ def archive(station,minute,delay="4",cancelled="false",service="service1",**chan
           "Service:Train number":"00123","Stop:RDT-ID":"stop-"+station,
           "Stop:Station code":station,"Stop:Departure time":"",
           "Stop:Arrival time":f"2026-11-28T12:{minute:02d}Z",
-          "Stop:Arrival delay":delay,"Stop:Arrival cancelled":cancelled}
+          "Stop:Arrival delay":delay,"Stop:Arrival cancelled":cancelled,
+          "Stop:Departure delay":"5","Stop:Departure cancelled":"false"}
     if station=="AA":
         base.update({"Stop:Departure time":"2026-11-28T13:00+0100","Stop:Arrival time":""})
     return base|changes
@@ -102,6 +103,18 @@ def test_archive_schema_and_source_kind(tmp_path):
     assert list(archive_rows([path]))==rows
     out=match_outcomes([item],archive_rows([path]))
     cohort=COHORT|{"source_kind":"external_adapter"}
+    with pytest.raises(ValueError,match="source differs"):
+        evaluate(cohort,[item],out,evaluated_at=END)
+    item["request"]["source_kind"]="external_adapter"
     assert evaluate(cohort,[item],out,evaluated_at=END)["evidence_status"]=="external_adapter_unverified"
     with pytest.raises(ValueError,match="distinct"):
         list(archive_rows([path,path]))
+
+
+def test_origin_observation_mismatch_is_not_scored():
+    item=fixture()
+    for changes in ({"Stop:Departure delay":"20"},{"Stop:Departure cancelled":"true"},
+                    {"Stop:Departure delay":""}):
+        out=match_outcomes([item],[archive("AA",0,**changes),archive("BB",10)])
+        report=evaluate(COHORT,[item],out,evaluated_at=END)
+        assert report["results"]["1"]["dispositions"]=={"origin_observation_mismatch":1}
