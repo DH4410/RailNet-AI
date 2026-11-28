@@ -7,6 +7,8 @@ from railnet.segments import demo_stops
 
 def events():
     return pd.DataFrame({
+        "day":pd.to_datetime(["2025-01-02"]*6),
+        "service_id":["a","b","c","d","e","f"],
         "station":["A","A","A","A","B","C"],
         "event_time":pd.to_datetime(["2025-01-02T09:43:00Z","2025-01-02T09:50:00Z",
             "2025-01-02T09:58:00Z","2025-01-02T10:00:00Z",
@@ -15,7 +17,8 @@ def events():
 
 
 def queries():
-    return pd.DataFrame({"up_station":["A","D"],"station":["B","D"],
+    return pd.DataFrame({"day":pd.to_datetime(["2025-01-02"]*2),"service_id":["query1","query2"],
+        "up_station":["A","D"],"station":["B","D"],
         "issue_time":pd.to_datetime(["2025-01-02T10:00:00Z"]*2,utc=True)},index=[7,12])
 
 
@@ -70,3 +73,19 @@ def test_require_aware_times_and_positive_latency():
         context_features(q,events(),{})
     with pytest.raises(ValueError,match="latency"):
         context_features(queries(),events(),{},latency_minutes=0)
+
+
+def test_focal_service_excluded_even_if_event_timestamp_is_early():
+    e=events()
+    q=queries()
+    e.loc[e.station=="C","service_id"]="query1"
+    e.loc[e.index[0],"service_id"]="query1"
+    f=context_features(q,e,{"A":("B",),"B":("A","C")},windows=(15,))
+    assert f.loc[7,"origin_15m_count"]==1
+    assert f.loc[7,"origin_15m_mean_delay"]==8
+    assert f.loc[7,"target_neighbors_15m_count"]==1
+    assert f.loc[7,"target_neighbors_15m_mean_delay"]==8
+    # A distinct service on another day is not conflated with the focal one.
+    e.loc[e.index[0],"day"]=pd.Timestamp("2025-01-01")
+    f=context_features(q,e,{"A":("B",),"B":("A","C")},windows=(15,))
+    assert f.loc[7,"origin_15m_count"]==2
