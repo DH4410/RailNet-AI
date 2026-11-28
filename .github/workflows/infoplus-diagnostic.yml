@@ -6,16 +6,18 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: railnet-infoplus-single-subscriber
   cancel-in-progress: false
 jobs:
   diagnostic:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     env:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
+      RAILNET_HISTORICAL_BUNDLE: models/reference-v09
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,9 +29,16 @@ jobs:
             requirements-horizon.txt
             requirements-forecast.txt
       - run: python -m pip install -r requirements-live.txt
+      - name: Fetch exact previously validated research artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: research-v09-holdout-free-models
+          path: models/reference-v09
+          run-id: 46156101137
+          github-token: ${{ github.token }}
       - run: python -m pytest -q tests/test_infoplus.py
-      - name: One bounded public best-effort connection (aggregate diagnostics only)
-        run: python -m railnet.infoplus_capture --duration-seconds 120 --max-messages 10000 --output reports/infoplus_diagnostic.json
+      - name: One bounded live connection with aggregate-only frozen-model shadow inference
+        run: python -m railnet.infoplus_capture --duration-seconds 300 --max-messages 20000 --shadow-model-dir models/reference-v09 --output reports/infoplus_diagnostic.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
