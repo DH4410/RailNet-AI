@@ -17,6 +17,7 @@ import sqlite3
 import time
 
 from .infoplus import DVS,RIT,ENDPOINT,PROVIDER,MAX_COMPRESSED,Rejected,unpack,rit_identity,rit,dvs,combine,header,MAX_RIT_AGE
+from .infoplus_audit import FeedAudit
 from .ns_snapshots import utc_now
 from .prospective import FrozenPredictor, stamp
 from .prediction_ledger import get_cohort,record
@@ -32,6 +33,7 @@ class Reconciler:
         self.schedules=OrderedDict()
         self.seen=OrderedDict()
         self.counts=Counter()
+        self.audit=FeedAudit()
         self.last_evidence=None
 
     def bounded_set(self,cache,key,value,limit):
@@ -46,8 +48,10 @@ class Reconciler:
         self.last_evidence=None
         received=stamp(received_at)
         self.counts["frames"]+=1
+        envelope=frames[0] if frames else None
         try:
             envelope,product,raw_hash=unpack(frames)
+            self.audit.inspect(envelope,product)
             if envelope==RIT:
                 self.counts["rit_messages"]+=1
                 key=rit_identity(product)
@@ -85,6 +89,7 @@ class Reconciler:
             key=origin[:2]
             entry=self.schedules.get(key)
             if entry is None or entry["value"] is None:
+                self.audit.matching["no_prior_message" if entry is None else "prior_schedule_ineligible"]+=1
                 raise Rejected("no_eligible_prior_schedule")
             req=combine(departure,entry["value"],source_kind=self.source_kind)
             self.last_evidence={"schema":"railnet-infoplus-evidence-1",
@@ -92,16 +97,22 @@ class Reconciler:
                 "dvs_produced_at":departure["produced_at"],
                 "rit_produced_at":entry["value"]["produced_at"],
                 "rit_expires_at":entry["value"]["expires_at"]}
+            self.audit.matching["matched_at_first_eligible_departure"]+=1
             self.counts["reconciled_requests"]+=1
             return req
         except Rejected as exc:
+            self.audit.reject(envelope,str(exc))
             self.counts["rejected:"+str(exc)]+=1
             return None
 
     def summary(self):
         return {"counts":dict(sorted(self.counts.items())),
                 "schedule_cache_entries":len(self.schedules),
-                "origin_cache_entries":len(self.seen)}
+                "origin_cache_entries":len(self.seen),"audit":self.audit.summary(),
+                "end_of_capture_origin_cache_overlap":{
+                    "with_any_schedule_key":sum(k[:2] in self.schedules for k in self.seen),
+                    "with_eligible_schedule_key":sum(k[:2] in self.schedules and self.schedules[k[:2]]["value"] is not None for k in self.seen),
+                    "note":"Noncausal end-state audit only; never used to generate or reissue forecasts."}}
 
 
 def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,cohort_id=None):
