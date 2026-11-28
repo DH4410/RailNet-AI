@@ -240,3 +240,27 @@ def test_subscriber_lock_prevents_overlapping_local_runs(tmp_path):
         with subscriber_lock(p):
             raise RuntimeError("fixture failure")
     assert not p.exists()
+
+
+def with_stop_flag(frames,station,xml):
+    raw=gzip.decompress(frames[1])
+    start=raw.index(("<StationCode>"+station+"</StationCode>").encode())
+    end=raw.index(b"</LogischeRitDeelStation>",start)
+    return [frames[0],gzip.compress(raw[:end]+xml.encode()+raw[end:])]
+
+
+def test_terminal_no_boarding_does_not_invalidate_arrival_only_schedule():
+    valid=with_stop_flag(schedule(),"RTD","<NietInstappen>J</NietInstappen>")
+    d=parse_dvs(departure())
+    assert combine(d,parse_rit(valid))==combine(d,parse_rit(schedule()))
+    for station in ("UT","HFD"):
+        with pytest.raises(Rejected,match="unsupported_service_flag"):
+            parse_rit(with_stop_flag(schedule(),station,"<NietInstappen>J</NietInstappen>"))
+    for flag in ("<RangeerBeweging>J</RangeerBeweging>","<NietInstappen>unknown</NietInstappen>",
+                 "<SpeciaalKaartje>J</SpeciaalKaartje>"):
+        with pytest.raises(Rejected,match="unsupported_service_flag"):
+            parse_rit(with_stop_flag(schedule(),"RTD",flag))
+    raw=gzip.decompress(valid[1]).replace(
+        b"<NietInstappen>J</NietInstappen>",b'<VertrekTijd InfoStatus="Gepland">2026-11-28T12:51:00Z</VertrekTijd><NietInstappen>J</NietInstappen>')
+    with pytest.raises(Rejected,match="unsupported_service_flag"):
+        parse_rit([RIT,gzip.compress(raw)])

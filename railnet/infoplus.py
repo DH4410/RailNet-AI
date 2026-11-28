@@ -122,15 +122,24 @@ def category(node):
     return carrier,kind
 
 
-def flags(node):
+def flags(node, *, terminal_stop=None):
     codes=[]
     for n in node.iter():
         if local(n.tag)=="WijzigingType":
             if not n.text or n.text.strip() not in SAFE_CHANGES:
                 fail("unsupported_modification")
             codes.append(n.text.strip())
+    # A direct boarding prohibition at an arrival-only terminal does not
+    # affect the scheduled movement or any departure forecast origin.
+    # All other positive/unknown flags still fail closed.
+    exempt=set(children(terminal_stop,"NietInstappen")) if terminal_stop is not None else set()
     for name in ("NietInstappen","RangeerBeweging","SpeciaalKaartje"):
-        if any((n.text or "").strip()!="N" for n in node.iter() if local(n.tag)==name):
+        for n in node.iter():
+            if local(n.tag)!=name:
+                continue
+            flag=(n.text or "").strip()
+            if flag=="N" or (name=="NietInstappen" and n in exempt and flag=="J"):
+                continue
             fail("unsupported_service_flag")
     return codes
 
@@ -221,7 +230,6 @@ def rit(product,received,raw_hash):
     carrier,kind=category(info)
     if value(info,"Reisplanner")!="J":
         fail("not_passenger_service")
-    flags(info)
     logical=one(info,"LogischeRit")
     if train_number(value(logical,"LogischeRitNummer"))!=n:
         fail("renumbered_service")
@@ -229,6 +237,7 @@ def rit(product,received,raw_hash):
     if len(parts)!=1 or train_number(value(parts[0],"LogischeRitDeelNummer"))!=n:
         fail("multi_part_service")
     stops=[]
+    stop_nodes=[]
     for node in children(parts[0],"LogischeRitDeelStation"):
         p=status_value(node,"Stopt","Gepland")
         a=status_value(node,"Stopt","Actueel")
@@ -239,10 +248,13 @@ def rit(product,received,raw_hash):
         st=station(one(node,"Station"))
         arr=status_value(node,"AankomstTijd","Gepland",optional=True)
         dep=status_value(node,"VertrekTijd","Gepland",optional=True)
+        stop_nodes.append(node)
         stops.append({"station":st,"arrival":parse_stamp(arr) if arr is not None else None,
                       "departure":parse_stamp(dep) if dep is not None else None})
     if not 2<=len(stops)<=100 or len({s["station"] for s in stops})!=len(stops):
         fail("ambiguous_schedule")
+    terminal=stop_nodes[-1] if stops[-1]["arrival"] is not None and stops[-1]["departure"] is None else None
+    flags(info,terminal_stop=terminal)
     return {"kind":"schedule","service_date":day,"train_number":n,"operator":carrier,
             "service_type":kind,"stops":stops,"received_at":received,
             "produced_at":produced,"expires_at":expires,"raw_hash":raw_hash}
