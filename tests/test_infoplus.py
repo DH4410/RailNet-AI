@@ -1,0 +1,158 @@
+from datetime import datetime
+import gzip
+
+import pytest
+
+from railnet.infoplus import DVS,RIT,Rejected,unpack,dvs,rit,combine,duration_seconds
+from railnet.infoplus_capture import Reconciler,collect
+from railnet.prospective import feature_rows
+
+DAY="2026-11-28"
+SCHED_RECEIVED=DAY+"T12:04:00.000000+00:00"
+DEPART_RECEIVED=DAY+"T12:05:12.000000+00:00"
+
+
+def frame(envelope,product,body,produced):
+    xml=f"""<PutReisInformatieBoodschapIn xmlns="urn:ndov:cdm:trein:reisinformatie:data:4">
+    <{product} TimeStamp="{DAY}T{produced}Z">{body}</{product}>
+    </PutReisInformatieBoodschapIn>"""
+    return [envelope,gzip.compress(xml.encode())]
+
+
+def departure(*,status="5",delay="PT5M",planned="12:00:00",actual="12:05:00",
+              produced="12:05:05",change="",number="123",rit_id="123"):
+    body=f"""<DynamischeVertrekStaat><RitId>{rit_id}</RitId><RitDatum>{DAY}</RitDatum>
+    <RitStation><StationCode>UT</StationCode></RitStation>
+    <Trein><TreinNummer>{number}</TreinNummer><TreinSoort Code="IC">Intercity</TreinSoort>
+    <TreinStatus>{status}</TreinStatus><Vervoerder>NS</Vervoerder>
+    <VertrekTijd InfoStatus="Gepland">{DAY}T{planned}Z</VertrekTijd>
+    <VertrekTijd InfoStatus="Actueel">{DAY}T{actual}Z</VertrekTijd>
+    <ExacteVertrekVertraging>{delay}</ExacteVertrekVertraging>{change}
+    </Trein></DynamischeVertrekStaat>"""
+    return frame(DVS,"ReisInformatieProductDVS",body,produced)
+
+
+def schedule(*,produced="12:03:00",expires="12:30:00",change="",stopping="J",
+             part="123",extra_part="",origin="12:00:00",future_delay="PT90M"):
+    stops=[]
+    for i,station in enumerate(("UT","ASD","HFD","LEDN","GVC","RTD")):
+        arr=f'<AankomstTijd InfoStatus="Gepland">{DAY}T12:{i*10:02d}:00Z</AankomstTijd>' if i else ""
+        dep=f'<VertrekTijd InfoStatus="Gepland">{DAY}T12:{i*10+1:02d}:00Z</VertrekTijd>' if 0<i<5 else (
+            f'<VertrekTijd InfoStatus="Gepland">{DAY}T{origin}Z</VertrekTijd>' if not i else "")
+        stops.append(f"""<LogischeRitDeelStation><Station><StationCode>{station}</StationCode></Station>
+        <Stopt InfoStatus="Gepland">J</Stopt><Stopt InfoStatus="Actueel">{stopping if i==2 else 'J'}</Stopt>
+        {arr}{dep}<ExacteAankomstVertraging>{future_delay}</ExacteAankomstVertraging>
+        </LogischeRitDeelStation>""")
+    body=f"""<RIPAdministratie><GeldigTot>{DAY}T{expires}Z</GeldigTot></RIPAdministratie>
+    <RitInfo><TreinNummer>123</TreinNummer><TreinDatum>{DAY}</TreinDatum>
+    <TreinSoort Code="IC">Intercity</TreinSoort><Vervoerder>NS</Vervoerder><Reisplanner>J</Reisplanner>
+    <LogischeRit><LogischeRitNummer>123</LogischeRitNummer>
+    <LogischeRitDeel><LogischeRitDeelNummer>{part}</LogischeRitDeelNummer>{''.join(stops)}
+    </LogischeRitDeel>{extra_part}{change}</LogischeRit></RitInfo>"""
+    return frame(RIT,"ReisInformatieProductRitInfo",body,produced)
+
+
+def parse_dvs(frames,receipt=DEPART_RECEIVED):
+    _,p,h=unpack(frames)
+    return dvs(p,receipt,h)
+
+
+def parse_rit(frames,receipt=SCHED_RECEIVED):
+    _,p,h=unpack(frames)
+    return rit(p,receipt,h)
+
+
+def test_combines_only_explicit_departed_report_and_prior_schedule():
+    d=parse_dvs(departure())
+    s=parse_rit(schedule())
+    req=combine(d,s,source_kind="synthetic")
+    assert req["provider"]=="ndov-infoplus-raw"
+    assert req["departure"]["event_time"]==DAY+"T12:05:00.000000+00:00"
+    assert req["service_type"]=="Intercity"
+    rows=feature_rows(req)
+    assert rows.horizon.tolist()==[1,2,3,5]
+    assert rows.up_dep_delay.tolist()==[5]*4
+    assert rows.runtime.tolist()==[10,20,30,50]
+    # Future actual delay values are never mapped to scheduled features.
+    s2=parse_rit(schedule(future_delay="PT0S"))
+    assert combine(d,s2,source_kind="synthetic")==req
+
+
+@pytest.mark.parametrize("kwargs,reason",[
+    ({"status":"2"},"not_departed"),({"status":"0"},"not_departed"),
+    ({"delay":""},"invalid_ExacteVertrekVertraging"),
+    ({"delay":"unknown"},"invalid_exact_delay"),
+    ({"actual":"12:10:00"},"inconsistent_departed_time"),
+    ({"produced":"12:06:00"},"stale_or_future_source_timestamp"),
+    ({"number":"321"},"renumbered_service"),
+    ({"change":"<Wijziging><WijzigingType>50</WijzigingType></Wijziging>"},"unsupported_modification"),
+    ({"change":"<Wijziging><WijzigingType>32</WijzigingType></Wijziging>"},"unsupported_modification"),
+    ({"change":"<NietInstappen>J</NietInstappen>"},"unsupported_service_flag")
+])
+def test_rejects_nonconfirmed_nonrealtime_and_inconsistent_departures(kwargs,reason):
+    with pytest.raises(Rejected,match=reason):
+        parse_dvs(departure(**kwargs))
+
+
+@pytest.mark.parametrize("kwargs,reason",[
+    ({"stopping":"N"},"changed_stop_pattern"),
+    ({"expires":"12:03:30"},"expired_schedule"),
+    ({"part":"999"},"multi_part_service"),
+    ({"extra_part":"<LogischeRitDeel/>"},"multi_part_service"),
+    ({"change":"<Wijziging><WijzigingType>33</WijzigingType></Wijziging>"},"unsupported_modification")
+])
+def test_rejects_ambiguous_or_expired_schedule(kwargs,reason):
+    with pytest.raises(Rejected,match=reason):
+        parse_rit(schedule(**kwargs))
+
+
+def test_reconciliation_never_retries_origin_after_new_schedule():
+    r=Reconciler(source_kind="synthetic")
+    assert r.ingest(departure(),DEPART_RECEIVED) is None
+    r.ingest(schedule(produced="12:05:13"),DAY+"T12:05:14Z")
+    assert r.ingest(departure(produced="12:05:15"),DAY+"T12:05:16Z") is None
+    assert r.counts["rejected:no_eligible_prior_schedule"]==1
+    assert r.counts["rejected:duplicate_origin"]==1
+
+
+def test_newer_invalid_schedule_clears_previous_and_older_cannot_restore():
+    r=Reconciler(source_kind="synthetic")
+    r.ingest(schedule(),SCHED_RECEIVED)
+    r.ingest(schedule(produced="12:04:10",stopping="N"),DAY+"T12:04:11Z")
+    r.ingest(schedule(),DAY+"T12:04:12Z")
+    assert r.ingest(departure(),DEPART_RECEIVED) is None
+    assert r.counts["rejected:changed_stop_pattern"]==1
+    assert r.counts["rejected:older_schedule"]==1
+    assert r.counts["rejected:no_eligible_prior_schedule"]==1
+
+
+def test_conflicting_schedule_at_same_version_fails_closed():
+    r=Reconciler()
+    r.ingest(schedule(),SCHED_RECEIVED)
+    r.ingest(schedule(origin="12:01:00"),DAY+"T12:04:01Z")
+    r.ingest(schedule(),DAY+"T12:04:02Z")
+    assert r.ingest(departure(),DEPART_RECEIVED) is None
+    assert r.counts["rejected:conflicting_schedule_version"]==2
+
+
+def test_gzip_frame_and_xml_limits():
+    for frames in ([DVS,b"not-gzip"],[DVS], [b"unknown",b"x"],
+                   [DVS,gzip.compress(b"<!DOCTYPE x><x/>")]):
+        with pytest.raises(Rejected):
+            unpack(frames)
+    assert duration_seconds("PT2M30S")==150
+    assert duration_seconds("-PT30S")==-30
+    with pytest.raises(Rejected):
+        duration_seconds("PT")
+    with pytest.raises(ValueError):
+        collect(duration_seconds=301)
+
+
+def test_successful_ingest_counts_and_duplicate_schedule_keeps_first_receipt():
+    r=Reconciler(source_kind="synthetic")
+    s=schedule()
+    r.ingest(s,SCHED_RECEIVED)
+    r.ingest(s,DAY+"T12:04:10Z")
+    req=r.ingest(departure(),DEPART_RECEIVED)
+    assert req["schedule_received_at"]==SCHED_RECEIVED
+    assert r.summary()["counts"]["reconciled_requests"]==1
