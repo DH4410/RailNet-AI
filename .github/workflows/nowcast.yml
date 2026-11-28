@@ -1,0 +1,45 @@
+name: RailNet next-station benchmark
+on:
+  push:
+    paths:
+      - 'railnet/segments.py'
+      - 'railnet/nowcast.py'
+      - 'tests/test_segments.py'
+      - 'tests/test_nowcast.py'
+      - 'requirements-forecast.txt'
+      - '.github/workflows/nowcast.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-nowcast-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONHASHSEED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-forecast.txt
+      - run: python -m pytest -q tests
+      - run: python -m railnet.nowcast --synthetic --output reports/demo_nowcast.json
+      - name: Download four months of public railway records
+        run: |
+          mkdir -p data
+          for month in 2026-07 2026-08 2026-09 2026-10; do
+            curl --fail --location --retry 2 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$month.csv.gz" -o "data/services-$month.csv.gz"
+            gzip -t "data/services-$month.csv.gz"
+          done
+      - name: Evaluate next-station arrival errors in October
+        run: python -m railnet.nowcast data/services-*.csv.gz --sample-mod 12 --output reports/historical_nowcast.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nowcast-benchmark
+          path: reports/*nowcast.json
