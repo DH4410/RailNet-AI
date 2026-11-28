@@ -85,7 +85,8 @@ def coverage_summary(summary,evaluation):
     if not 0<=scored<=estimated<=4*n or sum(statuses.values())!=4*n:
         raise ValueError("Forecast/evaluation counts do not reconcile")
     for v in evaluation["results"].values():
-        if v["recorded_origins"]!=n or sum(v["dispositions"].values())!=n:
+        if (v["recorded_origins"]!=n or sum(v["dispositions"].values())!=n or
+            v["scores"]["rows"]!=v["dispositions"].get("scored",0)):
             raise ValueError("Per-horizon counts do not reconcile")
     capture=summary["capture"]
     counts=capture["counts"] if capture is not None else None
