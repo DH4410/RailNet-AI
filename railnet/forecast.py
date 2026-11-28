@@ -32,13 +32,16 @@ def ingest(paths, sample_mod=1, stations=(), *, source_kind=None):
     if not paths or len({Path(p).resolve() for p in paths}) != len(paths):
         raise ValueError("Supply distinct input archives")
     frames, kinds = [], set()
+    audit = {"input_rows": 0, "missing_identity_rows": 0, "invalid_service_date_rows": 0,
+             "station_filtered_rows": 0, "sampled_out_rows": 0}
     for path in paths:
         names = pd.read_csv(path, nrows=0).columns
         raw = set(RAW).issubset(names)
         cols = list(RAW) if raw else COLS + ["source_kind"]
         if not set(cols).issubset(names):
             raise ValueError(f"Unsupported schema: {Path(path).name}")
-        for chunk in pd.read_csv(path, usecols=cols, dtype=str, chunksize=100000):
+        for chunk in pd.read_csv(path, usecols=cols, dtype=str, chunksize=100000, keep_default_na=False):
+            audit["input_rows"] += len(chunk)
             if raw:
                 chunk = chunk.rename(columns=RAW)
                 if source_kind not in {"historical", "synthetic"}:
@@ -46,17 +49,27 @@ def ingest(paths, sample_mod=1, stations=(), *, source_kind=None):
                 kinds.add(source_kind)
             else:
                 labels = chunk.pop("source_kind")
-                if labels.isna().any():
+                if labels.isna().any() or labels.str.strip().eq("").any():
                     raise ValueError("Missing source kind")
                 kinds.update(labels.unique())
-            if chunk[["service_id", "stop_id", "station", "service_date"]].isna().any().any():
-                raise ValueError("Missing service, stop, station or date identity")
+            identity = ["service_id", "stop_id", "station", "service_date"]
+            for col in identity:
+                chunk[col] = chunk[col].str.strip()
+            missing = chunk[identity].eq("").any(axis=1) | chunk[identity].isna().any(axis=1)
+            audit["missing_identity_rows"] += int(missing.sum())
+            chunk = chunk.loc[~missing].copy()
+            bad_date = pd.to_datetime(chunk.service_date, format="%Y-%m-%d", errors="coerce").isna()
+            audit["invalid_service_date_rows"] += int(bad_date.sum())
+            chunk = chunk.loc[~bad_date].copy()
             chunk.station = chunk.station.str.upper()
             if stations:
-                chunk = chunk[chunk.station.isin(stations)]
+                matched = chunk.station.isin(stations)
+                audit["station_filtered_rows"] += int((~matched).sum())
+                chunk = chunk.loc[matched]
             if sample_mod > 1:
                 keys = chunk.service_id + "|" + chunk.service_date
                 selected = pd.util.hash_pandas_object(keys, index=False) % sample_mod == 0
+                audit["sampled_out_rows"] += int((~selected).sum())
                 chunk = chunk.loc[selected]
             frames.append(chunk)
     if len(kinds) != 1 or not kinds <= {"historical", "synthetic"}:
@@ -66,6 +79,10 @@ def ingest(paths, sample_mod=1, stations=(), *, source_kind=None):
     df = pd.concat(frames, ignore_index=True)
     if df.stop_id.duplicated().any():
         raise ValueError("Duplicate stop identities; check overlapping archives")
+    if df.empty:
+        raise ValueError("No valid selected archive records")
+    audit["selected_rows"] = len(df)
+    df.attrs["ingestion"] = audit
     return df, kinds.pop()
 
 
@@ -262,6 +279,7 @@ def main(argv=None):
     df, kind = (fixture(), "synthetic") if a.synthetic else ingest(a.inputs,a.sample_mod,[s.upper() for s in a.station],source_kind=a.source_kind)
     report = benchmark(df, kind)
     report["input_rows"] = len(df)
+    report["ingestion"] = df.attrs.get("ingestion")
     report["sample_mod"] = a.sample_mod
     report["station_filter"] = a.station
     report["inputs"] = []

@@ -63,3 +63,18 @@ def test_benchmark_temporal_boundaries_and_result():
     for a,b in [('train','validation'),('validation','test')]:
         assert (pd.Timestamp(r['split'][b]['start'])-pd.Timestamp(r['split'][a]['end'])).days >= 2
     assert all(0 <= v['brier'] <= 1 for v in r['test'].values())
+
+
+def test_real_archive_missing_identity_quarantine_and_literal_na(tmp_path):
+    data = fixture().iloc[:4].copy()
+    data.loc[data.index[0], 'station'] = 'NA'
+    data.loc[data.index[1], 'station'] = ''
+    data.loc[data.index[2], 'service_date'] = 'invalid'
+    path = tmp_path/'raw.csv.gz'
+    data.rename(columns={v:k for k,v in RAW.items()}).to_csv(path,index=False)
+    out, kind = ingest([path],source_kind='historical')
+    assert kind == 'historical' and len(out) == 2
+    assert 'NA' in out.station.tolist()
+    assert out.attrs['ingestion']['missing_identity_rows'] == 1
+    assert out.attrs['ingestion']['invalid_service_date_rows'] == 1
+    assert out.attrs['ingestion']['input_rows'] == 4
