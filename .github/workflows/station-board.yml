@@ -1,0 +1,43 @@
+name: RailNet station board demo
+on:
+  push:
+    paths:
+      - 'railnet/station_report.py'
+      - 'railnet/station_arrivals.py'
+      - 'tests/test_station_report.py'
+      - 'tests/test_station_arrivals.py'
+      - 'scripts/check_station_board.py'
+      - '.github/workflows/station-board.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-station-board-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-horizon.txt
+      - run: python -m pip install -r requirements-horizon.txt
+      - run: python -m pytest -q tests/test_station_arrivals.py tests/test_station_report.py
+      - run: python -m railnet.station_report --demo --output reports/station-board.html
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/check_station_board.py reports/station-board.html --screenshot-dir reports/screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: illustrative-station-board
+          path: |
+            reports/station-board.html
+            reports/screenshots/
+          if-no-files-found: error
