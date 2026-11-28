@@ -1,0 +1,90 @@
+# RailNet AI
+
+**An offline research prototype for probabilistic railway journey planning.**
+
+RailNet AI explores whether passengers can select a more reliable journey than the one with the shortest scheduled travel time. It separates a calibrated, scheduled-departure disruption predictor from an empirical journey simulator: these are independent first-stage baselines, not yet a unified production model.
+
+## Status: v0.1
+
+- Documented archive ingestion, explicit outcome handling, UTC timestamps and SHA-256 provenance.
+- Three-class prediction of departure cancellation, delay of at least five minutes, or departure less than five minutes late. Scheduled features only, chronological train/validation/test partitions, temperature calibration, global and station/type frequency baselines.
+- Time-aware historical schedule search, multi-stop through-rides, minimum transfer times and bounded alternatives.
+- Monte Carlo journey estimates from prior service-date joint boarding/alighting outcome samples. Reports probability of completion and arrival by a common deadline; no invented probability when support is inadequate.
+- Standalone research dashboard with route sorting, selected journey detail, held-out metrics and calibration plot.
+- Automated tests and GitHub Actions configuration.
+
+**Important:** only generated fixture data was used for the initial run. The real archive could not be downloaded in the development environment. The included numbers are NOT empirical Dutch railway performance, and the synthetic timetable is not an actual timetable. The route estimator is not live travel advice. Real-data validation is the next release gate.
+
+## Quick start (Windows PowerShell)
+
+Install Python 3.10+ and extract the project folder. In a terminal opened inside that folder:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m railnet.cli demo
+.\.venv\Scripts\python.exe -m railnet.dashboard
+Start-Process dashboard\index.html
+```
+
+The included `dashboard/index.html` can also be opened directly without Python or internet. On Linux/macOS, substitute `python3 -m venv .venv` and `.venv/bin/python` for the first two Python commands. The generated fixture uses a fixed random seed.
+
+## Use real historical archives
+
+Source: [Rijden de Treinen train archive](https://www.rijdendetreinen.nl/en/open-data/train-archive), CC BY 4.0. Monthly files from 2023 onwards are published as compressed CSV. Download from the original provider and keep the raw data out of Git. The downloader below follows the URL pattern verified from the source listing, but network retrieval and full-file parsing have not yet been tested on a real archive. You can manually download the files instead.
+
+```powershell
+.\.venv\Scripts\python.exe -m railnet.cli download 2025-08
+.\.venv\Scripts\python.exe -m railnet.cli download 2025-09
+.\.venv\Scripts\python.exe -m railnet.cli normalize data/services-2025-08.csv.gz data/services-2025-09.csv.gz --source-kind historical --output data/stops.csv
+.\.venv\Scripts\python.exe -m railnet.cli evaluate data/stops.csv --output reports/metrics.json
+.\.venv\Scripts\python.exe -m railnet.cli route data/stops.csv HFD UT 2025-09-25T08:00:00+02:00 --deadline 100 --output reports/routes.json
+.\.venv\Scripts\python.exe -m railnet.dashboard --metrics reports/metrics.json --routes reports/routes.json --output dashboard/historical.html
+```
+
+Station codes must match the archive's actual codes (the CLI uppercases input; the archive adapter uppercases station codes). For a real date, the algorithm searches available historical scheduled services; it does not fetch today's timetable. Monthly datasets may require considerable RAM/time; start with one month and then scale. A route may be absent or have insufficient sample support. A model may perform worse than its baseline; report that rather than tuning on the held-out test set.
+
+## Initial synthetic benchmark
+
+60 generated service dates, 9,180 labeled departures, 1,836 held-out departures, 15 sample journey alternatives. All numbers are illustrative fixture outcomes only.
+
+| Method | Disruption Brier | Multiclass log loss | Disruption ROC AUC |
+|---|---:|---:|---:|
+| Global historical rate | 0.230 | 0.800 | 0.500 |
+| Smoothed station/type historical rate | 0.226 | 0.790 | 0.584 |
+| Calibrated logistic model | 0.215 | 0.774 | 0.648 |
+
+See `reports/demo_metrics.json` and `reports/demo_routes.json` for full metrics and assumptions.
+
+## Architecture
+
+```text
+Rijden de Treinen compressed CSV (or generated fixture)
+  -> validated, normalized stops + checksum manifest
+       |-> leakage-aware feature extraction
+       |   -> chronological train/validation/test
+       |   -> logistic model + calibration + baseline metrics
+       |
+       |-> scheduled timetable candidate search
+           -> historical joint endpoint outcomes before query date
+           -> Monte Carlo simulation and deadline ranking
+                    |
+                    v
+              standalone HTML research console
+```
+
+## Roadmap
+
+See [research protocol](docs/RESEARCH.md). Before making any CV performance claims, run actual archive evaluation, validate the route probabilities on held-out journeys, quantify uncertainty, publish reproducible benchmarks and document personal contributions. Later releases can add weather and disruption events, rolling forecasts, correlated network disruption, live data ingestion, scalable timetable routing and a map-based UI.
+
+## RailNet Refunds (v0.2)
+
+A local-only, commission-free candidate scanner for completed NS journeys. See
+[refund workflow and data contract](docs/REFUNDS.md). Run the synthetic example:
+
+```sh
+python -m railnet.refunds scan examples/refund_journeys.csv --synthetic --as-of 2026-11-28T12:00:00+01:00
+```
+
+This does not connect to your card or submit claims; use the official NS flow.
