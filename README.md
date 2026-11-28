@@ -15,7 +15,7 @@
 - [Within-train trajectory features](docs/TRAJECTORY.md): recent upstream delays, time recovery, and observed dwell, with causal availability checks. Feature extraction and its regression tests passed.
 
 - [Trajectory + network ablation (v0.8)](docs/TRAJECTORY_ABLATION.md): four matched CatBoost variants, delay-risk-stratified conformal calibration and a separate August 2025 holdout. Historical validation is running.
-- [Portable model replay](docs/REPLAY.md): native model exports with checksums, frozen per-horizon selections and calibrated intervals; replay archived observed departures without retraining. Replay regression validation is pending.
+- [Portable model replay](docs/REPLAY.md): native model exports with checksums, frozen per-horizon selections and calibrated intervals; replay archived observed departures without retraining. Saved-model replay and offline HTML report regression tests passed.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
@@ -39,7 +39,8 @@ python -m railnet.nowcast --synthetic
 python -m railnet.multihorizon --synthetic
 python -m railnet.network_ablation --synthetic
 python -m railnet.trajectory_ablation --synthetic --model-dir models/demo
-python -m railnet.replay --synthetic --model-dir models/demo
+python -m railnet.replay --synthetic --model-dir models/demo --output reports/demo_replay.json
+python -m railnet.replay_report reports/demo_replay.json --output reports/demo_replay.html
 ```
 
 All demos use explicitly labeled generated fixtures. For the public historical datasets, follow the linked experiment protocols and see the [GitHub Actions runs](https://github.com/DH4410/RailNet-AI/actions). The following v0.1/v0.2 instructions apply **only to the separately distributed local archive**, not to the current GitHub checkout.
