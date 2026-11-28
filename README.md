@@ -23,11 +23,11 @@
 
 - [Prospective validation infrastructure](docs/PROSPECTIVE.md): confirmed-event input contract, registered append-only prediction cohorts, strict later outcome matching, and fixed manual drift-review thresholds. The v0.9 model remains frozen. An authenticated completed-event adapter and prospective live data are still required.
 
-- [Raw InfoPlus movement adapter](docs/INFOPLUS.md): bounded DVS/RIT subscriber, explicit provider departed-status evidence, causal timetable reconciliation and raw-message fingerprints. Initial NS IC/SPR scope; [first verified real-feed inference](docs/LIVE_INFERENCE_RESULTS.md) produced 73 arrival estimates from 22 matched departures; a later ten-minute run produced 246 estimates from 73 matched departures. These are not live accuracy results. The [sealed prospective pilot](docs/SEALED_PILOT.md) preserves predictions for later complete-archive scoring. [Verified first pilot results](docs/PROSPECTIVE_PILOT_RESULTS_2026_11_28.md): 26 recorded origins, 80 exactly reproduced estimates and an outcome-free precision audit; actual arrival outcomes are still pending. A paired causal cache experiment measures timetable matching coverage on identical receipts. The private ledger can now answer [station-level as-of arrival queries](docs/PROSPECTIVE.md#station-level-as-of-estimates) with stale-estimate and latest-abstention safeguards.
+- [Raw InfoPlus movement adapter](docs/INFOPLUS.md): bounded DVS/RIT subscriber, explicit provider departed-status evidence, causal timetable reconciliation and raw-message fingerprints. Initial NS IC/SPR scope; [first verified real-feed inference](docs/LIVE_INFERENCE_RESULTS.md) produced 73 arrival estimates from 22 matched departures; a later ten-minute run produced 246 estimates from 73 matched departures. These are not live accuracy results. The [sealed prospective pilot](docs/SEALED_PILOT.md) preserves predictions for later complete-archive scoring. [Verified first pilot results](docs/PROSPECTIVE_PILOT_RESULTS_2026_11_28.md): 26 recorded origins, 80 exactly reproduced estimates and an outcome-free precision audit; actual arrival outcomes are still pending. A paired causal cache experiment measures timetable matching coverage on identical receipts. The private ledger can now answer [station-level as-of arrival queries](docs/PROSPECTIVE.md#station-level-as-of-estimates) with stale-estimate and latest-abstention safeguards. The [offline arrival monitor](docs/STATION_BOARD.md) visualizes fixed as-of estimates with uncertainty and freshness information, using synthetic demonstration data or a private captured ledger.
 
-These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
+These are research experiments and bounded live-feed captures, not a continuously operating passenger-facing prediction service. Historical accuracy is established only for the documented holdouts; prospective live accuracy remains unmeasured. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
-**An offline research prototype for probabilistic railway journey planning.**
+**A research prototype for probabilistic railway journey planning, with a bounded live-data forecasting pipeline.**
 
 RailNet AI explores whether passengers can select a more reliable journey than the one with the shortest scheduled travel time. It separates a calibrated, scheduled-departure disruption predictor from an empirical journey simulator: these are independent first-stage baselines, not yet a unified production model.
 
@@ -52,6 +52,7 @@ python -m railnet.replay_report reports/demo_replay.json --output reports/demo_r
 python -m railnet.generalization --synthetic
 python -m railnet.train_only --synthetic --model-dir models/demo-v09
 python -m railnet.generalization_replay --synthetic --model-dir models/demo-v09
+python -m railnet.station_report --demo --output reports/station-board.html
 ```
 
 All demos use explicitly labeled generated fixtures. For the public historical datasets, follow the linked experiment protocols and see the [GitHub Actions runs](https://github.com/DH4410/RailNet-AI/actions). The following v0.1/v0.2 instructions apply **only to the separately distributed local archive**, not to the current GitHub checkout.
