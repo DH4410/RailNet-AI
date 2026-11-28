@@ -1,0 +1,40 @@
+name: RailNet paired timetable cache diagnostic
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cache-warmup.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-infoplus-single-subscriber
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-live.txt
+            requirements-horizon.txt
+            requirements-forecast.txt
+      - run: python -m pip install -r requirements-live.txt
+      - run: python -m pytest -q tests/test_ns_snapshots.py tests/test_infoplus.py tests/test_cache_warmup_audit.py
+      - name: Compare one fixed five-minute warm-up on identical next-five-minute feed receipts
+        run: python -m railnet.cache_warmup_audit --warmup-seconds 300 --evaluation-seconds 300 --max-messages 30000 --output reports/cache-warmup-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('reports/cache-warmup-audit.json') != ''
+        with:
+          name: paired-cache-warmup-audit
+          path: reports/cache-warmup-audit.json
+          if-no-files-found: error
