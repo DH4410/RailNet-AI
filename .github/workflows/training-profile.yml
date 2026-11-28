@@ -1,0 +1,42 @@
+name: RailNet frozen training feature audit
+on:
+  push:
+    paths:
+      - '.github/workflows/training-profile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-horizon.txt
+      - run: python -m pip install -r requirements-horizon.txt
+      - run: python -m pytest -q tests/test_training_profile.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: research-v09-holdout-free-models
+          path: models/reference-v09
+          run-id: 46156101137
+          github-token: ${{ github.token }}
+      - name: Fetch only the exact frozen final-training months
+        run: |
+          mkdir -p data
+          for month in 2024-12 2025-01; do
+            curl --fail --location --retry 2 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$month.csv.gz" -o "data/services-$month.csv.gz"
+            gzip -t "data/services-$month.csv.gz"
+          done
+      - name: Reconstruct aggregate feature support without fitting
+        run: python -m railnet.training_profile data/services-2024-12.csv.gz data/services-2025-01.csv.gz --model-dir models/reference-v09 --output reports/frozen_training_profile.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frozen-training-profile
+          path: reports/frozen_training_profile.json
+          if-no-files-found: error
