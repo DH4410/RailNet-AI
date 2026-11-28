@@ -41,7 +41,7 @@ def build_horizons(raw, horizons=HORIZONS):
     for h in horizons:
         path_ok = d.edge_ok.copy()
         for k in range(1, h):
-            path_ok &= g.edge_ok.shift(-k).fillna(False).astype(bool)
+            path_ok &= g.edge_ok.shift(-k, fill_value=False)
         arr = g.scheduled_arrival.shift(-h)
         station = g.station.shift(-h)
         stop_id = g.stop_id.shift(-h)
@@ -97,4 +97,6 @@ def feature_frame(pairs):
     x["hour_cos"] = np.cos(2*np.pi*hour/24)
     x["weekday_sin"] = np.sin(2*np.pi*weekday/7)
     x["weekday_cos"] = np.cos(2*np.pi*weekday/7)
+    # Explicit dtypes prevent unrelated future rows from changing model inputs.
+    x[NUMERIC] = x[NUMERIC].astype(float)
     return x[NUMERIC + CATEGORICAL]
