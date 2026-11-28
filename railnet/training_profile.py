@@ -20,7 +20,7 @@ from .prospective import digest
 from .segments import read_archive
 from .train_only import sha256
 
-SCHEMA="railnet-training-feature-profile-1"
+SCHEMA="railnet-training-feature-profile-2"
 
 
 def numeric_profile(values):
@@ -45,10 +45,15 @@ def summarize(frame):
         counts=p.groupby(["operator","service_type"],dropna=False).size()
         combinations=[{"operator":str(o),"service_type":str(t),"rows":int(n)}
                       for (o,t),n in counts.items()]
+        routes=p.groupby(["operator","service_type","leg"],dropna=False).size()
         result[str(h)]={"rows":len(p),
             "numeric":{c:numeric_profile(p[c]) for c in NUMERIC},
             "categorical_cardinality":{c:int(p[c].nunique()) for c in CATEGORICAL},
             "operator_type_support":combinations,
+            "station_support":{col:{str(k):int(n) for k,n in p[col].value_counts().items()}
+                               for col in ("up_station","station")},
+            "operator_type_leg_support":[{"operator":str(o),"service_type":str(t),"leg":str(l),"rows":int(n)}
+                                         for (o,t,l),n in routes.items()],
             "ns_ic_sprinter_support":sum(a["rows"] for a in combinations
                 if a["operator"]=="NS" and a["service_type"] in ("Intercity","Sprinter"))}
     return result

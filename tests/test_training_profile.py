@@ -30,6 +30,10 @@ def test_feature_profile_matches_horizon_rows_and_known_category_support():
         assert v["operator_type_support"]==[{"operator":"NS","service_type":"Intercity","rows":v["rows"]}]
         assert v["numeric"]["up_dep_delay"]["fraction_noninteger"]==0
         assert v["categorical_cardinality"]["leg"]>0
+        assert sum(v["station_support"]["up_station"].values())==v["rows"]
+        assert sum(v["station_support"]["station"].values())==v["rows"]
+        assert sum(r["rows"] for r in v["operator_type_leg_support"])==v["rows"]
+        assert all(r["operator"]=="NS" and r["service_type"]=="Intercity" for r in v["operator_type_leg_support"])
     with pytest.raises(ValueError,match="four"):
         summarize(p.loc[p.horizon.eq(1)])
 
