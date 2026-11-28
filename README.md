@@ -1,6 +1,6 @@
 # RailNet AI
 
-## Current GitHub implementation: v0.7 research forecasting
+## Current GitHub implementation: v0.8 research forecasting
 
 - [Day-ahead disruption risk (v0.3)](docs/FORECAST.md): verified historical archive benchmark, with the global historical baseline still strongest on July's Brier score.
 - [Adaptive day-ahead risk (v0.4)](docs/ADAPTIVE.md): six-month chronological experiment with separate calibration and model selection; [verified October results](docs/ADAPTIVE_RESULTS_2026_10.md) beat the stationary global baseline by approximately 2.22% in Brier score over 143,547 held-out departures.
@@ -10,9 +10,12 @@
 
 - [Network-aware forecasting foundation](docs/NETWORK.md): training-only station topology, strict observed-event windows and focal-train exclusion. The feature tests passed.
 
-- [Network context ablation (v0.7)](docs/NETWORK_ABLATION.md): matched timetable, local-station and graph-neighborhood CatBoost models, a denser context sample, and a separate December 2025 holdout. The historical benchmark is running; no new accuracy claim yet.
+- [Network context ablation (v0.7)](docs/NETWORK_ABLATION.md): matched timetable, local-station and graph-neighborhood CatBoost models, a denser context sample, and a separate December 2025 holdout. [Verified December results](docs/NETWORK_RESULTS_2025_12.md): graph context improved five-stop MAE by 1.24% against the matched timetable model, but shorter-horizon results were negative or inconclusive.
 
-- [Within-train trajectory features](docs/TRAJECTORY.md): recent upstream delays, time recovery, and observed dwell, with causal availability checks. Feature extraction implemented; model integration and latest test run pending.
+- [Within-train trajectory features](docs/TRAJECTORY.md): recent upstream delays, time recovery, and observed dwell, with causal availability checks. Feature extraction and its regression tests passed.
+
+- [Trajectory + network ablation (v0.8)](docs/TRAJECTORY_ABLATION.md): four matched CatBoost variants, delay-risk-stratified conformal calibration and a separate August 2025 holdout. Historical validation is running.
+- [Portable model replay](docs/REPLAY.md): native model exports with checksums, frozen per-horizon selections and calibrated intervals; replay archived observed departures without retraining. Replay regression validation is pending.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
@@ -35,6 +38,8 @@ python -m railnet.predict --demo
 python -m railnet.nowcast --synthetic
 python -m railnet.multihorizon --synthetic
 python -m railnet.network_ablation --synthetic
+python -m railnet.trajectory_ablation --synthetic --model-dir models/demo
+python -m railnet.replay --synthetic --model-dir models/demo
 ```
 
 All demos use explicitly labeled generated fixtures. For the public historical datasets, follow the linked experiment protocols and see the [GitHub Actions runs](https://github.com/DH4410/RailNet-AI/actions). The following v0.1/v0.2 instructions apply **only to the separately distributed local archive**, not to the current GitHub checkout.
