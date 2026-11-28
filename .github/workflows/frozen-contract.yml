@@ -6,8 +6,10 @@ on:
       - 'railnet/prediction_ledger.py'
       - 'railnet/prospective_evaluation.py'
       - 'railnet/monitoring.py'
+      - 'railnet/infoplus*.py'
       - 'tests/test_prospective*.py'
       - 'tests/test_monitoring.py'
+      - 'tests/test_infoplus.py'
       - 'tests/test_frozen_artifact.py'
       - '.github/workflows/frozen-contract.yml'
   workflow_dispatch:
@@ -42,4 +44,4 @@ jobs:
           run-id: 46156101137
           github-token: ${{ github.token }}
       - name: Verify native model, inference and prospective ledger contracts
-        run: python -m pytest -q tests/test_frozen_artifact.py tests/test_prospective.py tests/test_prospective_evaluation.py tests/test_monitoring.py
+        run: python -m pytest -q tests/test_frozen_artifact.py tests/test_prospective.py tests/test_prospective_evaluation.py tests/test_monitoring.py tests/test_infoplus.py
