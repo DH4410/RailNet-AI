@@ -1,0 +1,178 @@
+"""Bounded InfoPlus capture and in-memory schedule reconciliation.
+
+Run exactly one subscriber per user/stream; no automatic reconnect loop or
+scheduled CI polling. Diagnostic mode only outputs aggregate reason counts.
+Optional ledger mode requires a previously registered prospective cohort.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, OrderedDict
+import json
+from pathlib import Path
+import sqlite3
+import time
+
+from .infoplus import DVS,RIT,ENDPOINT,PROVIDER,MAX_COMPRESSED,Rejected,unpack,rit_identity,rit,dvs,combine,header,MAX_RIT_AGE
+from .ns_snapshots import utc_now
+from .prospective import FrozenPredictor, stamp
+from .prediction_ledger import get_cohort,record
+
+MAX_SCHEDULES=25000
+MAX_ORIGINS=50000
+
+
+class Reconciler:
+    """Bounded latest-version cache; rejected newer schedules invalidate older ones."""
+    def __init__(self, *, source_kind="external_adapter"):
+        self.source_kind=source_kind
+        self.schedules=OrderedDict()
+        self.seen=OrderedDict()
+        self.counts=Counter()
+
+    def bounded_set(self,cache,key,value,limit):
+        cache[key]=value
+        cache.move_to_end(key)
+        if len(cache)>limit:
+            cache.popitem(last=False)
+            self.counts["cache_evictions"]+=1
+
+    def ingest(self,frames,received_at):
+        """Return at most one normalized request or None. Never use later messages."""
+        received=stamp(received_at)
+        self.counts["frames"]+=1
+        try:
+            envelope,product,raw_hash=unpack(frames)
+            if envelope==RIT:
+                self.counts["rit_messages"]+=1
+                key=rit_identity(product)
+                produced=header(product,received,MAX_RIT_AGE)
+                previous=self.schedules.get(key)
+                if previous is not None and produced<previous["produced_at"]:
+                    raise Rejected("older_schedule")
+                try:
+                    value=rit(product,received,raw_hash)
+                except Rejected:
+                    self.bounded_set(self.schedules,key,{"produced_at":produced,"raw_hash":raw_hash,
+                                      "value":None},MAX_SCHEDULES)
+                    raise
+                if previous is not None and produced==previous["produced_at"]:
+                    if previous["raw_hash"]!=raw_hash:
+                        self.bounded_set(self.schedules,key,{"produced_at":produced,
+                                          "raw_hash":None,"value":None},MAX_SCHEDULES)
+                        raise Rejected("conflicting_schedule_version")
+                    # An identical repeat must not reset its original receipt age.
+                    raise Rejected("duplicate_schedule")
+                self.bounded_set(self.schedules,key,{"produced_at":produced,"raw_hash":raw_hash,
+                                 "value":value},MAX_SCHEDULES)
+                self.counts["eligible_schedules"]+=1
+                return None
+            self.counts["dvs_messages"]+=1
+            departure=dvs(product,received,raw_hash)
+            self.counts["eligible_departure_reports"]+=1
+            origin=(departure["service_date"],departure["train_number"],
+                    departure["station"],departure["scheduled_departure"])
+            if origin in self.seen:
+                raise Rejected("duplicate_origin")
+            # Mark the first eligible status report even if the schedule is
+            # unavailable. Do not retry after receiving newer timetable data.
+            self.bounded_set(self.seen,origin,True,MAX_ORIGINS)
+            key=origin[:2]
+            entry=self.schedules.get(key)
+            if entry is None or entry["value"] is None:
+                raise Rejected("no_eligible_prior_schedule")
+            req=combine(departure,entry["value"],source_kind=self.source_kind)
+            self.counts["reconciled_requests"]+=1
+            return req
+        except Rejected as exc:
+            self.counts["rejected:"+str(exc)]+=1
+            return None
+
+    def summary(self):
+        return {"counts":dict(sorted(self.counts.items())),
+                "schedule_cache_entries":len(self.schedules),
+                "origin_cache_entries":len(self.seen)}
+
+
+def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,cohort_id=None):
+    """Connect once, bounded in wall time and received messages, then close."""
+    if not 1<=duration_seconds<=300 or not 1<=max_messages<=50000:
+        raise ValueError("Use 1–300 seconds and 1–50000 messages")
+    if any(v is not None for v in (conn,predictor,cohort_id)) and not all(
+        v is not None for v in (conn,predictor,cohort_id)):
+        raise ValueError("Ledger mode requires database, model and cohort together")
+    if conn is not None:
+        cohort=get_cohort(conn,cohort_id)
+        now=stamp(utc_now().isoformat())
+        if (cohort["provider"]!=PROVIDER or cohort["source_kind"]!="external_adapter" or
+            cohort["bundle_sha256"]!=predictor.bundle_sha256 or not cohort["start"]<=now<cohort["end"]):
+            raise ValueError("No matching active prospective cohort")
+    import zmq
+    ctx=zmq.Context()
+    sock=ctx.socket(zmq.SUB)
+    reconciler=Reconciler()
+    start=time.monotonic()
+    stop=start+duration_seconds
+    try:
+        sock.setsockopt(zmq.LINGER,0)
+        sock.setsockopt(zmq.RCVHWM,1000)
+        sock.setsockopt(zmq.MAXMSGSIZE,MAX_COMPRESSED)
+        sock.setsockopt(zmq.RECONNECT_IVL,-1)
+        for envelope in (DVS,RIT):
+            sock.setsockopt(zmq.SUBSCRIBE,envelope)
+        sock.connect(ENDPOINT)
+        while time.monotonic()<stop and reconciler.counts["frames"]<max_messages:
+            if not sock.poll(timeout=max(1,min(250,int((stop-time.monotonic())*1000)))):
+                continue
+            frames=sock.recv_multipart()
+            received=utc_now().isoformat()
+            req=reconciler.ingest(frames,received)
+            if req is not None and conn is not None:
+                try:
+                    value=record(conn,predictor,cohort_id,req)
+                    reconciler.counts["recorded_origins"]+=1
+                    for p in value["prediction"]["forecasts"]:
+                        reconciler.counts["forecast:"+p["status"]]+=1
+                except (ValueError,sqlite3.IntegrityError):
+                    reconciler.counts["ledger_rejected"]+=1
+    finally:
+        sock.close()
+        ctx.term()
+    return {"schema":"railnet-infoplus-capture-1","provider":PROVIDER,
+            "mode":"diagnostic" if conn is None else "unverified_adapter_cohort",
+            "elapsed_seconds":round(time.monotonic()-start,3),**reconciler.summary(),
+            "limitations":"Provider-reported completed status, not independent ground truth. Best-effort feed may lose messages. Diagnostic counts are not forecast accuracy."}
+
+
+def main(argv=None):
+    a=argparse.ArgumentParser(description=__doc__)
+    a.add_argument("--duration-seconds",type=int,default=60)
+    a.add_argument("--max-messages",type=int,default=5000)
+    a.add_argument("--output",type=Path)
+    a.add_argument("--db",type=Path)
+    a.add_argument("--model-dir",type=Path)
+    a.add_argument("--cohort")
+    args=a.parse_args(argv)
+    options=(args.db,args.model_dir,args.cohort)
+    if any(options) and not all(options):
+        a.error("Supply all of --db, --model-dir and --cohort, or none")
+    if all(options):
+        if not args.db.is_file():
+            a.error("Register a prospective cohort before capture")
+        predictor=FrozenPredictor(args.model_dir,"historical")
+        with sqlite3.connect(args.db) as conn:
+            result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages,
+                           conn=conn,predictor=predictor,cohort_id=args.cohort)
+    else:
+        result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages)
+    output=json.dumps(result,indent=2,allow_nan=False)+"\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(output,encoding="utf-8")
+    print(output,end="")
+    if not result["counts"].get("frames"):
+        a.exit(2,"No feed messages received; connectivity is not established.\n")
+
+
+if __name__=="__main__":
+    main()
