@@ -47,7 +47,9 @@ def utc_now():
 
 
 def station_code(value):
-    value=str(value).strip().upper()
+    if not isinstance(value,str):
+        raise ValueError("Invalid station code")
+    value=value.strip().upper()
     if not STATION.fullmatch(value):
         raise ValueError("Invalid station code")
     return value

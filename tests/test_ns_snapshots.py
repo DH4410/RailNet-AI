@@ -52,6 +52,8 @@ def test_invalid_schema_timestamps_and_station():
     with pytest.raises(ValueError):
         normalize(payload(),"../x","2026-11-28T12:00Z","2026-11-28T12:01Z")
     with pytest.raises(ValueError):
+        normalize(payload(),None,"2026-11-28T12:00Z","2026-11-28T12:01Z")
+    with pytest.raises(ValueError):
         snap("2026-11-28T12:54:59Z")
     with pytest.raises(ValueError):
         utc_stamp("2026-11-28T12:00:00")
@@ -71,6 +73,8 @@ def test_storage_and_as_of_never_use_future_or_stale_snapshot():
         assert as_of(conn,"UT","2026-11-28T12:56:10Z")["snapshot_id"]==b
         assert as_of(conn,"UT","2026-11-28T12:58:10Z")["status"]=="available"
         assert as_of(conn,"UT","2026-11-28T12:58:11Z")["status"]=="stale_snapshot"
+        with pytest.raises(ValueError):
+            as_of(conn,"UT","2026-11-28T12:58:11Z",float("nan"))
         assert as_of(conn,"HFD","2026-11-28T12:56:10Z")["status"]=="no_prior_snapshot"
         old["departures"][0]["is_confirmed_departure"]=True
         with pytest.raises(ValueError,match="confirmed"):
