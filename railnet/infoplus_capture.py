@@ -29,6 +29,7 @@ class Reconciler:
         self.schedules=OrderedDict()
         self.seen=OrderedDict()
         self.counts=Counter()
+        self.last_evidence=None
 
     def bounded_set(self,cache,key,value,limit):
         cache[key]=value
@@ -39,6 +40,7 @@ class Reconciler:
 
     def ingest(self,frames,received_at):
         """Return at most one normalized request or None. Never use later messages."""
+        self.last_evidence=None
         received=stamp(received_at)
         self.counts["frames"]+=1
         try:
@@ -82,6 +84,11 @@ class Reconciler:
             if entry is None or entry["value"] is None:
                 raise Rejected("no_eligible_prior_schedule")
             req=combine(departure,entry["value"],source_kind=self.source_kind)
+            self.last_evidence={"schema":"railnet-infoplus-evidence-1",
+                "dvs_sha256":departure["raw_hash"],"rit_sha256":entry["value"]["raw_hash"],
+                "dvs_produced_at":departure["produced_at"],
+                "rit_produced_at":entry["value"]["produced_at"],
+                "rit_expires_at":entry["value"]["expires_at"]}
             self.counts["reconciled_requests"]+=1
             return req
         except Rejected as exc:
@@ -129,7 +136,7 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
             req=reconciler.ingest(frames,received)
             if req is not None and conn is not None:
                 try:
-                    value=record(conn,predictor,cohort_id,req)
+                    value=record(conn,predictor,cohort_id,req,evidence=reconciler.last_evidence)
                     reconciler.counts["recorded_origins"]+=1
                     for p in value["prediction"]["forecasts"]:
                         reconciler.counts["forecast:"+p["status"]]+=1
