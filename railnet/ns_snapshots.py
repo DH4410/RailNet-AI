@@ -9,6 +9,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -190,7 +191,7 @@ def as_of(conn,station,issue_time,max_age_seconds=120):
     """Latest captured snapshot available at issue time, or an explicit abstention."""
     station=station_code(station)
     cutoff=utc_stamp(issue_time)
-    if max_age_seconds<=0:
+    if not math.isfinite(max_age_seconds) or max_age_seconds<=0:
         raise ValueError("Maximum age must be positive")
     init_store(conn)
     row=conn.execute("""SELECT snapshot_id,received_at,payload_json FROM board_snapshots
