@@ -12,6 +12,7 @@ import gzip
 import hashlib
 import re
 import xml.etree.ElementTree as ET
+import zlib
 
 from .live_evaluation import number
 from .prospective import SCHEMA, digest, normalize, stamp, seconds
@@ -142,7 +143,7 @@ def unpack(frames):
         root=ET.fromstring(xml)
     except Rejected:
         raise
-    except (OSError,EOFError,UnicodeError,ET.ParseError,ValueError):
+    except (OSError,EOFError,UnicodeError,ET.ParseError,ValueError,zlib.error):
         fail("invalid_compressed_xml")
     if local(root.tag)!="PutReisInformatieBoodschapIn":
         fail("unsupported_xml_root")
