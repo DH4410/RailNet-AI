@@ -21,7 +21,7 @@ from .infoplus_audit import FeedAudit
 from .capture_windows import CaptureWindows
 from .live_feature_audit import LiveFeatureAudit
 from .ns_snapshots import utc_now
-from .prospective import FrozenPredictor, stamp
+from .prospective import FrozenPredictor, stamp, seconds
 from .prediction_ledger import get_cohort,record
 
 MAX_SCHEDULES=25000
@@ -138,7 +138,7 @@ def shadow_infer(predictor,req,counts,*,clock=utc_now):
 def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,cohort_id=None,
             shadow_predictor=None,training_profile=None):
     """Connect once, bounded in wall time and received messages, then close."""
-    duration_limit=900 if shadow_predictor is not None and conn is None else 300
+    duration_limit=900 if shadow_predictor is not None or conn is not None else 300
     if not 1<=duration_seconds<=duration_limit or not 1<=max_messages<=50000:
         raise ValueError("Use a bounded capture duration and 1–50000 messages")
     if training_profile is not None and shadow_predictor is None:
@@ -154,6 +154,8 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
         if (cohort["provider"]!=PROVIDER or cohort["source_kind"]!="external_adapter" or
             cohort["bundle_sha256"]!=predictor.bundle_sha256 or not cohort["start"]<=now<cohort["end"]):
             raise ValueError("No matching active prospective cohort")
+        if seconds(cohort["end"],now)<duration_seconds:
+            raise ValueError("Requested capture does not fit within registered cohort")
     features=LiveFeatureAudit(training_profile,shadow_predictor.bundle_sha256) if training_profile is not None else None
     windows=CaptureWindows(duration_seconds)
     import zmq
@@ -178,6 +180,8 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
             if receipt_elapsed>=duration_seconds:
                 break
             received=utc_now().isoformat()
+            if conn is not None and stamp(received)>=cohort["end"]:
+                break
             req=reconciler.ingest(frames,received)
             if req is not None and conn is not None:
                 try:
