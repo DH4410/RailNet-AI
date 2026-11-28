@@ -40,7 +40,7 @@ def observed_departures(raw):
     known=d.dep_flag.eq(0) & np.isfinite(d.dep_delay) & d.scheduled_departure.notna()
     d=d.loc[known].copy()
     d["event_time"]=d.scheduled_departure + pd.to_timedelta(d.dep_delay,unit="min")
-    result=d[["station","event_time","dep_delay"]].rename(columns={"dep_delay":"delay_minutes"})
+    result=d[["day","service_id","station","event_time","dep_delay"]].rename(columns={"dep_delay":"delay_minutes"})
     result=result.dropna(subset=["event_time"]).reset_index(drop=True)
     result.attrs["event_audit"]={**audit,"known_departures":len(result)}
     return result
@@ -53,15 +53,25 @@ def utc_ns(values):
     return times.tz_convert("UTC").as_unit("ns").asi8
 
 
+def service_keys(frame):
+    if not {"day","service_id"}.issubset(frame.columns):
+        raise ValueError("Focal-service exclusion requires day and service_id")
+    days=pd.to_datetime(frame.day,errors="coerce")
+    ids=frame.service_id.fillna("").astype(str).str.strip()
+    if days.isna().any() or ids.eq("").any():
+        raise ValueError("Invalid service identity")
+    return (days.dt.strftime("%Y-%m-%d")+"|"+ids).to_numpy()
+
+
 class StationWindowIndex:
     """Station event prefix sums: O(log n) per timestamp, no future event access.
 
     Delay means use clipped context values (-30..180 min), not trimmed targets.
     The late fraction is based on the original delay >=5 min. Window observations
-    include past events from any service; the current origin event is excluded
-    by the positive latency buffer used by context_features.
+    can exclude every observation belonging to the focal service, so even an
+    anomalously early reconstructed downstream event cannot enter its features.
     """
-    def __init__(self, events):
+    def __init__(self, events, exclude_focal=False):
         required={"station","event_time","delay_minutes"}
         if not required.issubset(events.columns):
             raise ValueError("Missing departure event fields")
@@ -72,6 +82,8 @@ class StationWindowIndex:
             raise ValueError("Nonfinite departure delay")
         times=utc_ns(events.event_time)
         self.index={}
+        self.focal_index={}
+        services=service_keys(events) if exclude_focal else None
         for station,idx in events.reset_index(drop=True).groupby("station",sort=False).indices.items():
             idx=np.asarray(idx)
             order=idx[np.argsort(times[idx],kind="stable")]
@@ -79,8 +91,12 @@ class StationWindowIndex:
             self.index[str(station)]=(times[order],
                 np.r_[0.,np.cumsum(np.clip(values,-30,180),dtype=float)],
                 np.r_[0,np.cumsum(values>=5,dtype=np.int64)])
+            if services is not None:
+                self.focal_index[str(station)]=pd.DataFrame({
+                    "service":services[order],"time":times[order],
+                    "delay":np.clip(values,-30,180),"late":(values>=5).astype(float)})
 
-    def totals(self, station, cutoff, window_ns):
+    def totals(self, station, cutoff, window_ns, focal_keys=None):
         """Count, sum, late count in [cutoff-window, cutoff), UTC nanoseconds."""
         cutoff=np.asarray(cutoff,dtype=np.int64)
         if window_ns<=0:
@@ -90,10 +106,22 @@ class StationWindowIndex:
         times,sums,late=self.index[station]
         a=np.searchsorted(times,cutoff-window_ns,side="left")
         b=np.searchsorted(times,cutoff,side="left")
-        return np.column_stack([b-a,sums[b]-sums[a],late[b]-late[a]])
+        totals=np.column_stack([b-a,sums[b]-sums[a],late[b]-late[a]])
+        if focal_keys is not None:
+            if station not in self.focal_index or len(focal_keys)!=len(cutoff):
+                raise ValueError("Missing focal-service index or query keys")
+            q=pd.DataFrame({"row":np.arange(len(cutoff)),"service":focal_keys,"cutoff":cutoff})
+            joined=q.merge(self.focal_index[station],on="service",how="inner")
+            joined=joined.loc[joined.time.ge(joined.cutoff-window_ns)&joined.time.lt(joined.cutoff)]
+            if len(joined):
+                rows=joined.row.to_numpy(dtype=np.int64)
+                totals-=np.column_stack([np.bincount(rows,minlength=len(cutoff)),
+                    np.bincount(rows,weights=joined.delay,minlength=len(cutoff)),
+                    np.bincount(rows,weights=joined.late,minlength=len(cutoff))])
+        return totals
 
 
-def context_features(pairs, events, topology, windows=(15,60), latency_minutes=2):
+def context_features(pairs, events, topology, windows=(15,60), latency_minutes=2, *, exclude_focal=True):
     """Add station/neighbor context at issue time, without future target outcomes.
 
     A cutoff strictly before issue time provides a conservative latency proxy.
@@ -110,7 +138,8 @@ def context_features(pairs, events, topology, windows=(15,60), latency_minutes=2
     for col in ("up_station","station"):
         if pairs[col].isna().any() or pairs[col].astype(str).str.strip().eq("").any():
             raise ValueError("Missing query station")
-    lookup=StationWindowIndex(events)
+    lookup=StationWindowIndex(events,exclude_focal=exclude_focal)
+    focal=service_keys(pairs) if exclude_focal else None
     cutoff=utc_ns(pairs.issue_time)-pd.Timedelta(minutes=latency_minutes).value
     output={}
     for w in windows:
@@ -122,9 +151,10 @@ def context_features(pairs, events, topology, windows=(15,60), latency_minutes=2
                 pairs[col].astype(str).reset_index(drop=True),sort=False).indices
             for station,idx in groups.items():
                 idx=np.asarray(idx)
-                own[idx]=lookup.totals(station,cutoff[idx],width)
+                keys=focal[idx] if focal is not None else None
+                own[idx]=lookup.totals(station,cutoff[idx],width,keys)
                 for neighbor in sorted(set(topology.get(station,()))-{station}):
-                    near[idx]+=lookup.totals(neighbor,cutoff[idx],width)
+                    near[idx]+=lookup.totals(neighbor,cutoff[idx],width,keys)
             for label,totals in ((role,own),(role+"_neighbors",near)):
                 count=totals[:,0]
                 prefix=f"{label}_{w}m"
