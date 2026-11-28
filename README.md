@@ -1,16 +1,36 @@
 # RailNet AI
 
-## Current GitHub implementation: v0.5 research forecasting
+## Current GitHub implementation: v0.6 research forecasting
 
 - [Day-ahead disruption risk (v0.3)](docs/FORECAST.md): verified historical archive benchmark, with the global historical baseline still strongest on July's Brier score.
 - [Adaptive day-ahead risk (v0.4)](docs/ADAPTIVE.md): six-month chronological experiment with separate calibration and model selection; [verified October results](docs/ADAPTIVE_RESULTS_2026_10.md) beat the stationary global baseline by approximately 2.22% in Brier score over 143,547 held-out departures.
-- [Next-station arrival delay (v0.5)](docs/NOWCAST.md): upstream observations, segment delay baselines, absolute-error gradient boosting, and calibrated prediction intervals. Historical validation is queued.
+- [Next-station arrival delay (v0.5)](docs/NOWCAST.md): upstream observations, segment delay baselines, absolute-error gradient boosting, and calibrated prediction intervals. [Verified October results](docs/NOWCAST_RESULTS_2026_10.md): 0.406 min MAE across 136,447 completed next-station arrivals, 3.08% below delay persistence.
+
+- [Multi-horizon forecasting (v0.6)](docs/MULTIHORIZON.md): CatBoost residual quantiles, 1/2/3/5-station targets, conditional prediction intervals and a new April 2026 test period. Benchmark in progress; no new accuracy claim yet.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
 **An offline research prototype for probabilistic railway journey planning.**
 
 RailNet AI explores whether passengers can select a more reliable journey than the one with the shortest scheduled travel time. It separates a calibrated, scheduled-departure disruption predictor from an empirical journey simulator: these are independent first-stage baselines, not yet a unified production model.
+
+## Run the published repository
+
+Use Python 3.12. Clone this repository and open a terminal in its root:
+
+```sh
+python -m venv .venv
+# Activate your virtual environment for your operating system.
+python -m pip install -r requirements-horizon.txt
+python -m pytest -q tests
+python -m railnet.forecast --synthetic
+python -m railnet.adaptive --synthetic
+python -m railnet.predict --demo
+python -m railnet.nowcast --synthetic
+python -m railnet.multihorizon --synthetic
+```
+
+All demos use explicitly labeled generated fixtures. For the public historical datasets, follow the linked experiment protocols and see the [GitHub Actions runs](https://github.com/DH4410/RailNet-AI/actions). The following v0.1/v0.2 instructions apply **only to the separately distributed local archive**, not to the current GitHub checkout.
 
 ## Status: v0.1
 
@@ -84,12 +104,12 @@ Rijden de Treinen compressed CSV (or generated fixture)
 
 ## Roadmap
 
-See [research protocol](docs/RESEARCH.md). Before making any CV performance claims, run actual archive evaluation, validate the route probabilities on held-out journeys, quantify uncertainty, publish reproducible benchmarks and document personal contributions. Later releases can add weather and disruption events, rolling forecasts, correlated network disruption, live data ingestion, scalable timetable routing and a map-based UI.
+See the research protocol included in the separate local archive. Before making any CV performance claims, run actual archive evaluation, validate the route probabilities on held-out journeys, quantify uncertainty, publish reproducible benchmarks and document personal contributions. Later releases can add weather and disruption events, rolling forecasts, correlated network disruption, live data ingestion, scalable timetable routing and a map-based UI.
 
 ## RailNet Refunds (v0.2)
 
 A local-only, commission-free candidate scanner for completed NS journeys. See
-[refund workflow and data contract](docs/REFUNDS.md). Run the synthetic example:
+refund workflow and data contract in the separate local archive. Run the synthetic example:
 
 ```sh
 python -m railnet.refunds scan examples/refund_journeys.csv --synthetic --as-of 2026-11-28T12:00:00+01:00
