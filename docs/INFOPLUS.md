@@ -1,0 +1,42 @@
+# Raw InfoPlus movement adapter
+
+## Sources and rationale
+
+- [GOVI realtime feed access](https://govi.nu/realtime.html): the public best-effort NS InfoPlus ZeroMQ stream, DVS4 and RIT5 envelopes. Fair use permits at most one connection per consumer per stream. Use registered access and follow the current provider agreement for production.
+- [NS DVS publication rules v2.1, 30 August 2023](https://data.ndovloket.nl/docs/infoplus/DVS/Publicatiedocument%20DVS%20voor%20NDOV_2.1%20.pdf), section 4.3: raw train status 5 is departed, while status 0/1/2 is unknown/approaching/at station. The publication rules allow display software to synthesize a departed status after a timeout; **RailNet never does this**. Modification 32 denotes a cancelled departure; 50–52 can describe non-realtime/mixed/replacement services. Those reports are excluded.
+- [GoTrain source](https://github.com/rijdendetreinen/gotrain/tree/140a0f50fea9d90843fdb17b96b4efcc67e9b258): reference for gzip multipart envelope, raw DVS/RIT XML field structure and planned-vs-current timetable semantics. The independent Python implementation does not embed or copy GoTrain source. Its REST output omits some raw flags, so a REST departure record is not sufficient here.
+- [Rijden de Treinen archive data dictionary](https://www.rijdendetreinen.nl/en/open-data/train-archive), CC BY 4.0: train type names, operator, service-date identity, planned timestamps and integer-minute outcome delays. The public source archives derive from related provider data, not independent sensor ground truth.
+
+## Initial supported scope
+
+The adapter deliberately supports only single-part NS Intercity and Sprinter services with unchanged stop patterns. It reads raw gzipped XML and requires explicit DVS status 5, exact departure-delay field, planned and reported times consistent within 60 seconds, and a fresh provider timestamp/collector receipt. It never uses an upcoming board estimate as a completed event, never derives status from elapsed time, and rejects mismatched train numbers, unsupported modifications, cancellations, non-realtime/replacement trains, special-service flags, and stale/future reports. Train type mapping is limited to IC -> Intercity and SPR -> Sprinter; this is a documented assumption that needs verification against the actual feed and archive category distribution.
+
+RIT schedules must be received before the departure report, have a valid producer timestamp and expiry, contain one logical service part, and have identical actual and planned stop flags. Only planned arrival/departure fields are used as model inputs; actual future delays are ignored. Station and departure time must match exactly. Duplicate origins are skipped in the current capture process, even if a schedule appears afterward. Newer invalid/conflicting timetable messages invalidate an older usable entry. Both caches are bounded; evictions and rejections are counted. A restarted process does not remember rejected origins, but the prospective ledger still prevents replacing an already recorded origin. Existing station-code validation requires 2–10 alphanumeric characters; single-character stations are outside this first adapter's coverage.
+
+The data is **provider-reported departure evidence**, not an independently measured movement timestamp. Raw DVS time plus exact delay is a reconstruction. The current public TCP feed is best effort, not authenticated or encrypted end-to-end. Treat every prospective cohort as external-adapter-unverified until actual feed, timing, category and matching audits establish the contract. Do not equate a successful connection with verified arrival prediction accuracy.
+
+## One bounded diagnostic
+
+Python 3.12:
+
+```sh
+python -m pip install -r requirements-live.txt
+python -m pytest -q tests/test_infoplus.py
+python -m railnet.infoplus_capture --duration-seconds 45 --max-messages 3000 --output reports/infoplus_diagnostic.json
+```
+
+This opens one subscriber, subscribes to DVS4 and RIT5 on the same connection, and closes it after a bounded duration or message count. No automatic reconnect loop, no continuous scheduler and no passenger data. The diagnostic only prints aggregate counts, including eligible departed reports, schedules, reconciled requests and categorized rejection reasons. Zero received messages is an explicit unsuccessful connectivity diagnostic. A short cold-cache run may have no matched schedules; do not infer the network is down from that alone. The [GitHub diagnostic workflow](../.github/workflows/infoplus-diagnostic.yml) runs once on creation/change of that workflow file and can be manually dispatched; do not run it while another subscriber for the same consumer is active. It does not publish raw feed messages.
+
+## Experimental prospective recording
+
+Use a trusted frozen v0.9 model and the [registered prediction cohort](PROSPECTIVE.md) procedure with provider `ndov-infoplus-raw`. After registration and only during the cohort's capture period:
+
+```sh
+python -m railnet.infoplus_capture --duration-seconds 300 --max-messages 50000 --db data/prospective.sqlite --model-dir models/research-v09 --cohort YOUR_COHORT
+```
+
+This optional local path uses the frozen predictor and append-only ledger; no training or retrospective outcomes are loaded. The first accepted record retains input and model fingerprints. For a trustworthy production study, additionally retain verifiable raw-source evidence (or signed hashes with externally timestamped logs), audit complete event coverage, confirm timing and category equivalence, and use an authorized stable feed deployment. The short capture is not a permanent collector. This adapter does not predict cancellations or handle entire passenger itineraries.
+
+## Validation
+
+Generated test fixtures cover status, missing and contradictory delay, unsupported flags, schedule expiration, renumbering, out-of-order and conflicting versions, duplicate origins, gzip/XML bounds and future-delay isolation. No test fixture is real train movement evidence. The connectivity diagnostic is separate and must not be presented as model-performance validation.
