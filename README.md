@@ -3,7 +3,7 @@
 ## Current GitHub implementation: v0.5 research forecasting
 
 - [Day-ahead disruption risk (v0.3)](docs/FORECAST.md): verified historical archive benchmark, with the global historical baseline still strongest on July's Brier score.
-- [Adaptive day-ahead risk (v0.4)](docs/ADAPTIVE.md): six-month chronological experiment with separate calibration and model selection; October results pending.
+- [Adaptive day-ahead risk (v0.4)](docs/ADAPTIVE.md): six-month chronological experiment with separate calibration and model selection; [verified October results](docs/ADAPTIVE_RESULTS_2026_10.md) beat the stationary global baseline by approximately 2.22% in Brier score over 143,547 held-out departures.
 - [Next-station arrival delay (v0.5)](docs/NOWCAST.md): upstream observations, segment delay baselines, absolute-error gradient boosting, and calibrated prediction intervals. Historical validation is queued.
 
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
@@ -101,7 +101,7 @@ Try `python -m railnet.predict --demo` for an individual scheduled-departure est
 
 ## v0.4 adaptive research experiment
 
-The first [real-data benchmark](https://github.com/DH4410/RailNet-AI/actions/runs/46152223125) completed on 87,130 held-out July departure observations. The global historical baseline had Brier 0.06428; rolling 0.06944; logistic 0.06877; boosted 0.06835. Boosted ROC AUC 0.6563 versus 0.5 for global. Better risk ranking did not establish better calibration. The selected logistic model's improvement over rolling had a 95% interval spanning zero. See [adaptive forecasting protocol](docs/ADAPTIVE.md) for a new six-month experiment with a later October holdout, shorter history windows, separate calibration and validation phases, baseline-inclusive selection, and drift diagnostics. Results of the new experiment are pending CI; it is not a live forecasting product.
+The first [real-data benchmark](https://github.com/DH4410/RailNet-AI/actions/runs/46152223125) completed on 87,130 held-out July departure observations. The global historical baseline had Brier 0.06428; rolling 0.06944; logistic 0.06877; boosted 0.06835. Boosted ROC AUC 0.6563 versus 0.5 for global. Better risk ranking did not establish better calibration. The selected logistic model's improvement over rolling had a 95% interval spanning zero. See [adaptive forecasting protocol](docs/ADAPTIVE.md) for a new six-month experiment with a later October holdout, shorter history windows, separate calibration and validation phases, baseline-inclusive selection, and drift diagnostics. The new experiment passed CI; see [verified October results](docs/ADAPTIVE_RESULTS_2026_10.md). It is not a live forecasting product.
 
 ## Next-station forecasting (v0.5)
 
