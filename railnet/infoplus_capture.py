@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, OrderedDict
+from contextlib import contextmanager
 import json
+import os
+import secrets
 from pathlib import Path
 import sqlite3
 import time
@@ -151,6 +154,31 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
             "limitations":"Provider-reported completed status, not independent ground truth. Best-effort feed may lose messages. Diagnostic counts are not forecast accuracy."}
 
 
+@contextmanager
+def subscriber_lock(path):
+    """Refuse concurrent captures within a local project directory.
+
+    Does not enforce the quota across multiple computers. A crashed process
+    leaves a lock requiring explicit operator inspection before removal.
+    """
+    path=Path(path)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    identity=json.dumps({"pid":os.getpid(),"token":secrets.token_hex(16)})
+    try:
+        with path.open("x",encoding="utf-8") as f:
+            f.write(identity)
+    except FileExistsError:
+        raise ValueError("InfoPlus subscriber lock exists; verify no other capture is running") from None
+    try:
+        yield
+    finally:
+        try:
+            if path.read_text(encoding="utf-8")==identity:
+                path.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument("--duration-seconds",type=int,default=60)
@@ -163,15 +191,16 @@ def main(argv=None):
     options=(args.db,args.model_dir,args.cohort)
     if any(options) and not all(options):
         a.error("Supply all of --db, --model-dir and --cohort, or none")
-    if all(options):
-        if not args.db.is_file():
-            a.error("Register a prospective cohort before capture")
-        predictor=FrozenPredictor(args.model_dir,"historical")
-        with sqlite3.connect(args.db) as conn:
-            result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages,
-                           conn=conn,predictor=predictor,cohort_id=args.cohort)
-    else:
-        result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages)
+    with subscriber_lock(Path("data/infoplus-subscriber.lock")):
+        if all(options):
+            if not args.db.is_file():
+                a.error("Register a prospective cohort before capture")
+            predictor=FrozenPredictor(args.model_dir,"historical")
+            with sqlite3.connect(args.db) as conn:
+                result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages,
+                               conn=conn,predictor=predictor,cohort_id=args.cohort)
+        else:
+            result=collect(duration_seconds=args.duration_seconds,max_messages=args.max_messages)
     output=json.dumps(result,indent=2,allow_nan=False)+"\n"
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True)
