@@ -49,7 +49,12 @@ def local(tag):
 
 
 def children(node,name):
-    return [child for child in node if local(child.tag)==name]
+    matches=[child for child in node if local(child.tag)==name]
+    namespace=node.tag.split("}",1)[0][1:] if node.tag.startswith("{") else None
+    if namespace in PRODUCT_NAMESPACES.values() and local(node.tag)!="PutReisInformatieBoodschapIn":
+        if any(c.tag!="{"+namespace+"}"+name for c in matches):
+            fail("mixed_product_namespace")
+    return matches
 
 
 def one(node,name,optional=False):
