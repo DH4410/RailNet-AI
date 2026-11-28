@@ -212,3 +212,15 @@ def test_product_namespace_is_specific_to_the_published_envelope():
         bad=raw.replace(PRODUCT_NAMESPACES[envelope].encode(),b"urn:unrecognized:namespace")
         with pytest.raises(Rejected,match="namespace"):
             unpack([envelope,gzip.compress(bad)])
+
+
+def test_foreign_namespace_cannot_supply_required_delay_or_schedule_fields():
+    frames=departure()
+    raw=gzip.decompress(frames[1]).replace(
+        b"<ExacteVertrekVertraging>",b'<ExacteVertrekVertraging xmlns="urn:untrusted">')
+    with pytest.raises(Rejected,match="mixed_product_namespace"):
+        parse_dvs([DVS,gzip.compress(raw)])
+    frames=schedule()
+    raw=gzip.decompress(frames[1]).replace(b"<RitInfo>",b'<RitInfo xmlns="urn:untrusted">')
+    with pytest.raises(Rejected,match="mixed_product_namespace"):
+        parse_rit([RIT,gzip.compress(raw)])
