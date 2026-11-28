@@ -130,3 +130,67 @@ def test_refuse_open_database_sidecar(tmp_path,keys):
     (directory/"predictions.sqlite-wal").write_bytes(b"fixture")
     with pytest.raises(ValueError,match="Close"):
         verify_pilot(directory)
+
+
+def test_frozen_model_sealed_pilot_to_later_outcomes(tmp_path,keys):
+    """Fabricated feed and archive records; never a live-accuracy measurement."""
+    import csv
+    import gzip
+    import os
+    from railnet.prospective import FrozenPredictor
+    from railnet.prospective_evaluation import FIELDS
+    from railnet.pilot_evaluation import evaluate_pilot,month_days
+
+    path=os.environ.get("RAILNET_HISTORICAL_BUNDLE")
+    if not path:
+        pytest.skip("Optional fixed historical artifact")
+    predictor=FrozenPredictor(path,"historical")
+    clock=Clock()
+    directory=tmp_path/"real-model-fixture"
+    def collector(*,duration_seconds,max_messages,conn,predictor,cohort_id):
+        now=stamp(clock().isoformat())
+        req={"schema":"railnet-observed-service-1","source_kind":"external_adapter",
+             "provider":"ndov-infoplus-raw","service_date":"2026-11-28",
+             "train_number":"123456","operator":"NS","service_type":"Intercity",
+             "schedule_received_at":now,"origin_index":0,"stops":[
+                 {"station":"UT","arrival":None,"departure":"2026-11-28T11:55:00Z"},
+                 {"station":"ASD","arrival":"2026-11-28T12:25:00Z","departure":None}],
+             "departure":{"event_id":"fixture-event","status":"confirmed_departure",
+                          "event_time":now,"received_at":now}}
+        result=record(conn,predictor,cohort_id,req,clock=clock)
+        assert result["prediction"]["forecasts"][0]["status"]=="estimated"
+        clock.sleep(duration_seconds)
+        return {"counts":{"frames":2,"eligible_departure_reports":1,"reconciled_requests":1,
+                          "recorded_origins":1,"forecast:estimated":1}}
+    report=run(directory,predictor,duration_seconds=1,max_messages=2,
+               lock_path=tmp_path/"lock",clock=clock,sleeper=clock.sleep,collector=collector)
+    assert report["verified_recorded_origins"]==1
+    package=tmp_path/"fixture-sealed.json"
+    seal(directory,keys[0][1],package)
+    recovered=tmp_path/"recovered"
+    unseal(package,keys[0][0],recovered)
+
+    archive=tmp_path/"services-2026-11.csv.gz"
+    def row(day,station,stop,train="123456",**fields):
+        return dict.fromkeys(FIELDS,"")|{"Service:RDT-ID":"fixture-"+day,
+            "Service:Date":day,"Service:Company":"NS","Service:Train number":train,
+            "Stop:RDT-ID":stop,"Stop:Station code":station}|fields
+    with gzip.open(archive,"wt",encoding="utf-8",newline="") as stream:
+        writer=csv.DictWriter(stream,fieldnames=FIELDS)
+        writer.writeheader()
+        for day in sorted(month_days("2026-11")-{"2026-11-28"}):
+            writer.writerow(row(day,"UT","other-"+day,train="999"))
+        writer.writerow(row("2026-11-28","UT","origin",**{
+            "Stop:Departure time":"2026-11-28T11:55:00Z",
+            "Stop:Departure delay":"5","Stop:Departure cancelled":"false"}))
+        writer.writerow(row("2026-11-28","ASD","target",**{
+            "Stop:Arrival time":"2026-11-28T12:25:00Z",
+            "Stop:Arrival delay":"4","Stop:Arrival cancelled":"false"}))
+    result=evaluate_pilot(recovered,[archive],evaluated_at="2026-12-01T12:00:00Z")
+    assert result["complete_calendar_checked"]
+    assert result["capture_funnel"]["recorded_origins"]==1
+    assert result["capture_funnel"]["estimated_horizons"]==1
+    assert result["capture_funnel"]["scored_horizons"]==1
+    assert result["evaluation"]["results"]["1"]["scores"]["rows"]==1
+    assert result["evaluation"]["results"]["1"]["scores"]["model_mae_minutes"]>=0
+    assert result["evaluation"]["results"]["1"]["monthly_review"]["2026-11"]["status"]=="insufficient_support"
