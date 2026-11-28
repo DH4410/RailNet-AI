@@ -12,6 +12,8 @@
 
 - [Network context ablation (v0.7)](docs/NETWORK_ABLATION.md): matched timetable, local-station and graph-neighborhood CatBoost models, a denser context sample, and a separate December 2025 holdout. The historical benchmark is running; no new accuracy claim yet.
 
+- [Within-train trajectory features](docs/TRAJECTORY.md): recent upstream delays, time recovery, and observed dwell, with causal availability checks. Feature extraction implemented; model integration and latest test run pending.
+
 These are retrospective research experiments, not live train forecasts. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols.
 
 **An offline research prototype for probabilistic railway journey planning.**
