@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime
 import json
+import re
 from pathlib import Path
 import sqlite3
 
@@ -86,11 +87,30 @@ def get_cohort(conn,cohort_id):
     return checked(*row)
 
 
-def record(conn,predictor,cohort_id,request,*,clock=utc_now):
+def validate_evidence(req,evidence):
+    """Bind optional raw InfoPlus message hashes to their receipt-time contract."""
+    if evidence is None:
+        return
+    if not isinstance(evidence,dict) or set(evidence)!={"schema","dvs_sha256","rit_sha256",
+            "dvs_produced_at","rit_produced_at","rit_expires_at"}:
+        raise ValueError("Unexpected adapter evidence fields")
+    if evidence["schema"]!="railnet-infoplus-evidence-1" or req["provider"]!="ndov-infoplus-raw":
+        raise ValueError("Adapter evidence does not match provider")
+    for field in ("dvs_sha256","rit_sha256"):
+        if not isinstance(evidence[field],str) or not re.fullmatch(r"[a-f0-9]{64}",evidence[field]):
+            raise ValueError("Invalid source message checksum")
+    dvs,rit,expiry=(stamp(evidence[k]) for k in ("dvs_produced_at","rit_produced_at","rit_expires_at"))
+    if not (req["departure"]["event_time"]<=dvs<=req["departure"]["received_at"] and
+            rit<=req["schedule_received_at"]<=req["departure"]["received_at"]<expiry):
+        raise ValueError("Adapter evidence timestamps contradict the input")
+
+
+def record(conn,predictor,cohort_id,request,*,clock=utc_now,evidence=None):
     """Capture once; do not retry an origin to choose a more favorable result."""
     init(conn)
     cohort=get_cohort(conn,cohort_id)
     req=normalize(request)
+    validate_evidence(req,evidence)
     if (req["provider"]!=cohort["provider"] or req["source_kind"]!=cohort["source_kind"] or
         predictor.bundle_sha256!=cohort["bundle_sha256"]):
         raise ValueError("Provider, source or frozen model differs from registered cohort")
@@ -123,6 +143,8 @@ def record(conn,predictor,cohort_id,request,*,clock=utc_now):
             row["status"]="noncausal_at_recording"
     value={"schema":LEDGER_SCHEMA,"cohort_id":cohort_id,"recorded_at":recorded,
            "request":req,"prediction":prediction}
+    if evidence is not None:
+        value["adapter_evidence"]=evidence
     checksum=digest(value)
     with conn:
         conn.execute("INSERT INTO predictions VALUES(?,?,?,?,?,?,?)",
@@ -137,6 +159,7 @@ def records(conn,cohort_id):
         "WHERE cohort_id=? ORDER BY recorded_at,prediction_id",(cohort_id,)):
         value=checked(payload,checksum)
         req=normalize(value["request"])
+        validate_evidence(req,value.get("adapter_evidence"))
         p=value["prediction"]
         if (ident!=checksum or value["cohort_id"]!=cohort_id or value["recorded_at"]!=recorded or
             not cohort["start"]<=p["decision_time"]<=recorded<cohort["end"] or
