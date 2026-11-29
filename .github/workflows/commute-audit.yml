@@ -5,6 +5,8 @@ on:
       - '.github/workflows/commute-audit.yml'
       - 'railnet/commute_audit.py'
       - 'railnet/commute_patterns.py'
+      - 'railnet/commute_grid.py'
+      - 'railnet/commute_dashboard.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,7 +30,12 @@ jobs:
           for f in data/services-2026-*.csv.gz; do gzip -t "$f" || exit 1; done
           test -f data/services-2026-08.csv.gz && test -f data/services-2026-09.csv.gz && test -f data/services-2026-10.csv.gz
       - run: python -m railnet.commute_audit data/services-2026-08.csv.gz data/services-2026-09.csv.gz data/services-2026-10.csv.gz --output reports/commute-audit.json
+      - name: Validate and render the full historical calendar dashboard
+        run: python -m railnet.commute_dashboard reports/commute-audit.json --output reports/commute-dashboard.html
       - uses: actions/upload-artifact@v4
         with:
           name: commute-audit
-          path: reports/commute-audit.json
+          path: |
+            reports/commute-audit.json
+            reports/commute-dashboard.html
+          if-no-files-found: error
