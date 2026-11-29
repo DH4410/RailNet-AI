@@ -25,7 +25,7 @@ def test_dashboard_has_every_scope_and_day_but_no_active_script():
     assert "— (0)" in html
 
 
-@pytest.mark.parametrize("change",["duplicate","missing","rate","count","provenance","status"])
+@pytest.mark.parametrize("change",["duplicate","missing","rate","empty_rate","count","provenance","status"])
 def test_dashboard_rejects_corrupted_input(change):
     result=audit()
     rows=result["results"][SCOPES[0]]["calendar_grid"]
@@ -34,7 +34,11 @@ def test_dashboard_rejects_corrupted_input(change):
     elif change=="missing":
         rows.pop()
     elif change=="rate":
-        rows[0]["known_disruption_pct"]=100
+        # The fixture already has a cancelled departure in the first cell.
+        observed=next(r for r in rows if r["known"]>0)
+        observed["known_disruption_pct"]=0 if observed["known_disruption_pct"]!=0 else 100
+    elif change=="empty_rate":
+        next(r for r in rows if r["scheduled"]==0)["known_disruption_pct"]=0
     elif change=="count":
         rows[0]["scheduled"]=-1
     elif change=="provenance":
