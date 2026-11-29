@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .prediction_ledger import get_cohort,records
 from .prospective import canonical,digest,stamp
 from .capture_phases import validate_phase_counts,validate_warmup
+from .origin_coverage import verify_origin_coverage
 
 SCHEMA="railnet-sealed-pilot-1"
 FILES=("plan.json","capture-summary.json","predictions.sqlite")
@@ -89,6 +90,7 @@ def verify_pilot(directory):
         raise ValueError("Pilot ledger count does not match summary")
     if summary.get("capture") is not None:
         phases=validate_phase_counts(summary["capture"],warmup)
+        verify_origin_coverage(summary["capture"])
         if phases is not None and phases["total_duration_seconds"]!=plan["duration_seconds"]:
             raise ValueError("Capture duration differs from registered plan")
         count=summary["capture"]["counts"].get("recorded_origins",0)

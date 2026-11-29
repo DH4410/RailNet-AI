@@ -19,6 +19,7 @@ import time
 from .infoplus import DVS,RIT,ENDPOINT,PROVIDER,MAX_COMPRESSED,Rejected,unpack,rit_identity,rit,dvs,combine,header,MAX_RIT_AGE
 from .infoplus_audit import FeedAudit
 from .capture_windows import CaptureWindows
+from .origin_coverage import build_origin_coverage
 from .capture_phases import CapturePhases,validate_warmup,validate_phase_counts
 from .live_feature_audit import LiveFeatureAudit
 from .ns_snapshots import utc_now
@@ -214,6 +215,7 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
             "live_feature_support":features.summary() if features is not None else None,
             "limitations":"Provider-reported completed status, not independent ground truth. Best-effort feed may lose messages. Diagnostic counts are not forecast accuracy."}
     validate_phase_counts(report,warmup_seconds)
+    report["origin_coverage"]=build_origin_coverage(report)
     return report
 
 

@@ -88,3 +88,8 @@ def test_warmup_cost_is_retained_and_active_coverage_is_separate():
     active["recorded_origins"]=1
     with pytest.raises(ValueError,match="warm-up forecast"):
         coverage_summary(summary,evaluation)
+
+
+def test_legacy_pilot_does_not_invent_unique_origins():
+    summary,evaluation=fixture()
+    assert "origin_coverage" not in coverage_summary(summary,evaluation)
