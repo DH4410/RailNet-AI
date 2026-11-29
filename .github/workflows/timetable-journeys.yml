@@ -1,0 +1,61 @@
+name: RailNet historical timetable journey search
+on:
+  push:
+    paths:
+      - 'railnet/timetable_journeys.py'
+      - 'tests/test_timetable_journeys.py'
+      - '.github/workflows/timetable-journeys.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-timetable-journeys-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pandas==2.3.3 pytest
+      - run: python -m pytest -q tests/test_timetable_journeys.py
+      - name: Fetch complete October 2026 archive
+        run: |
+          mkdir -p data
+          curl --fail --location --retry 1 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-2026-10.csv.gz" -o data/services-2026-10.csv.gz
+          gzip -t data/services-2026-10.csv.gz
+      - name: Historical weekday direct and transfer alternatives
+        run: |
+          python -m railnet.timetable_journeys data/services-2026-10.csv.gz --origin LEDN --destination HFD --start 2026-10-12T07:00:00+02:00 --output reports/leiden-hoofddorp.json
+          python -m railnet.timetable_journeys data/services-2026-10.csv.gz --origin LEDN --destination UT --start 2026-10-12T07:00:00+02:00 --output reports/leiden-utrecht.json
+      - name: Check real-data search invariants
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for p in Path("reports").glob("*.json"):
+              r=json.loads(p.read_text())
+              assert r["source_kind"]=="historical_archive"
+              assert r["candidate_count"]>=r["returned_count"]>0
+              assert r["audit"]["valid_services"]>0
+              last=None
+              for j in r["journeys"]:
+                  assert j["legs"][0]["from"]==r["origin"]
+                  assert j["legs"][-1]["to"]==r["destination"]
+                  assert r["query_start_utc"]<=j["scheduled_departure_utc"]<=r["latest_departure_utc"]
+                  assert j["scheduled_arrival_utc"]<=r["arrival_deadline_utc"]
+                  assert last is None or last<=j["scheduled_arrival_utc"]
+                  if j["transfers"]:
+                      assert len(j["legs"])==2 and j["legs"][0]["to"]==j["legs"][1]["from"]
+                      assert r["min_transfer_minutes"]<=j["scheduled_transfer_minutes"]<=r["max_transfer_minutes"]
+                  last=j["scheduled_arrival_utc"]
+          print("Historical scheduled search invariants passed")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-timetable-search
+          path: reports/*.json
+          if-no-files-found: error
