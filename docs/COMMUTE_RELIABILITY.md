@@ -31,3 +31,16 @@ python -m pytest -q tests/test_commute_audit.py tests/test_commute_patterns.py
 ```
 
 Fabricated fixtures check nonfinite delay rejection, numeric flags, duplicate identities, incomplete months, endpoint cancellation, chronological selection independence and missing-outcome support.
+
+
+## Offline dashboard (schema 4)
+
+The audit now exports a complete calendar grid (seven local weekdays by twelve two-hour windows), both pooled and for each declared archive month. It includes zero-observation cells, known/unknown outcomes, distinct local dates, cancelled and late-completed counts, and worst-case missing-outcome bounds. Pooled distinct dates are counted directly, not summed across archive months. The earlier schema-3 recurring-pattern algorithm is unchanged.
+
+```sh
+python -m railnet.commute_dashboard reports/commute-audit.json --output reports/commute-dashboard.html
+```
+
+Open the HTML file directly in a browser. The static page is accessible without JavaScript, accounts, API credentials or network requests. Choose a station/direction, expand a weekday and compare windows. The dashboard verifies that pooled, monthly and cell counts reconcile before rendering. Sparse cells show their counts and support status, not a headline rate. The report never substitutes zero for a missing estimate. Monthly supported rates use the same fixed support gate as the pooled view.
+
+The workflow publishes both JSON and HTML as the `commute-audit` artifact. The compact Actions log omits the full calendar grid; it is available in the JSON artifact. The report is a retrospective archive view, not a current timetable or a live journey recommendation.

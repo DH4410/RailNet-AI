@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-from fractions import Fraction
 from html import escape
 import json
 from pathlib import Path
