@@ -16,6 +16,7 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 from .ns_snapshots import utc_now
+from .capture_phases import validate_phase_counts
 from .pilot_seal import verify_pilot
 from .prediction_ledger import get_cohort,records
 from .prospective import digest,stamp
@@ -103,7 +104,20 @@ def coverage_summary(summary,evaluation):
     if (not 0<=n<=matched<=eligible or counts.get("recorded_origins",0)!=n or
         counts.get("forecast:estimated",0)!=estimated):
         raise ValueError("Capture counters contradict verified ledger")
-    return result|{"received_messages":counts.get("frames",0),
+    phases=validate_phase_counts(capture)
+    extra={}
+    if phases is not None:
+        warm=phases["warmup_counts"]
+        active=phases["active_counts"]
+        active_eligible=active.get("eligible_departure_reports",0)
+        extra={"warmup_seconds":phases["warmup_seconds"],
+               "warmup_eligible_departure_reports":warm.get("eligible_departure_reports",0),
+               "warmup_matched_not_recorded":warm.get("warmup_matched_not_recorded",0),
+               "active_eligible_departure_reports":active_eligible,
+               "active_reconciled_requests":active.get("reconciled_requests",0),
+               "recorded_fraction_of_active_eligible_reports":fraction(n,active_eligible),
+               "full_duration_complete":phases["full_duration_complete"]}
+    return result|extra|{"received_messages":counts.get("frames",0),
                    "eligible_departure_reports":eligible,"reconciled_requests":matched,
                    "recorded_fraction_of_eligible_reports":fraction(n,eligible),
                    "capture_denominator_status":"captured_eligible_reports_only"}

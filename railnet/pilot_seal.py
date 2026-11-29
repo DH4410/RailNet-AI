@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import base64
 from contextlib import closing
+from datetime import datetime,timedelta
 import hashlib
 from io import BytesIO
 import json
@@ -24,7 +25,8 @@ from cryptography.hazmat.primitives.asymmetric import padding,rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .prediction_ledger import get_cohort,records
-from .prospective import canonical,digest
+from .prospective import canonical,digest,stamp
+from .capture_phases import validate_phase_counts,validate_warmup
 
 SCHEMA="railnet-sealed-pilot-1"
 FILES=("plan.json","capture-summary.json","predictions.sqlite")
@@ -73,9 +75,22 @@ def verify_pilot(directory):
         if (conn.execute("SELECT COUNT(*) FROM cohorts").fetchone()[0]!=1 or
             conn.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]!=len(rows)):
             raise ValueError("Unexpected extra cohort or prediction records")
+    warmup=plan.get("warmup_seconds",0)
+    if "warmup_seconds" in plan:
+        validate_warmup(plan["duration_seconds"],warmup)
+    if warmup and rows:
+        started=summary.get("capture_started_at")
+        if started is None:
+            raise ValueError("Warm-up pilot has no capture start timestamp")
+        earliest=stamp((datetime.fromisoformat(started)+timedelta(seconds=warmup)).isoformat())
+        if any(stamp(r["request"]["departure"]["received_at"])<earliest for r in rows):
+            raise ValueError("Prediction received during registered warm-up")
     if len(rows)!=summary.get("verified_recorded_origins"):
         raise ValueError("Pilot ledger count does not match summary")
     if summary.get("capture") is not None:
+        phases=validate_phase_counts(summary["capture"],warmup)
+        if phases is not None and phases["total_duration_seconds"]!=plan["duration_seconds"]:
+            raise ValueError("Capture duration differs from registered plan")
         count=summary["capture"]["counts"].get("recorded_origins",0)
         if count!=len(rows) or summary.get("ledger_count_matches_capture") is not True:
             raise ValueError("Pilot capture and ledger counts disagree")

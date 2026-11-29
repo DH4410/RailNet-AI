@@ -19,6 +19,7 @@ import time
 from .infoplus import DVS,RIT,ENDPOINT,PROVIDER,MAX_COMPRESSED,Rejected,unpack,rit_identity,rit,dvs,combine,header,MAX_RIT_AGE
 from .infoplus_audit import FeedAudit
 from .capture_windows import CaptureWindows
+from .capture_phases import CapturePhases,validate_warmup,validate_phase_counts
 from .live_feature_audit import LiveFeatureAudit
 from .ns_snapshots import utc_now
 from .prospective import FrozenPredictor, stamp, seconds
@@ -136,8 +137,11 @@ def shadow_infer(predictor,req,counts,*,clock=utc_now):
 
 
 def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,cohort_id=None,
-            shadow_predictor=None,training_profile=None):
+            shadow_predictor=None,training_profile=None,warmup_seconds=0):
     """Connect once, bounded in wall time and received messages, then close."""
+    validate_warmup(duration_seconds,warmup_seconds)
+    if warmup_seconds and conn is None:
+        raise ValueError("Forecast warm-up requires a registered ledger pilot")
     duration_limit=900 if shadow_predictor is not None or conn is not None else 300
     if not 1<=duration_seconds<=duration_limit or not 1<=max_messages<=50000:
         raise ValueError("Use a bounded capture duration and 1–50000 messages")
@@ -162,6 +166,7 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
     ctx=zmq.Context()
     sock=ctx.socket(zmq.SUB)
     reconciler=Reconciler()
+    phases=CapturePhases(reconciler,duration_seconds,warmup_seconds)
     start=time.monotonic()
     stop=start+duration_seconds
     try:
@@ -182,7 +187,7 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
             received=utc_now().isoformat()
             if conn is not None and stamp(received)>=cohort["end"]:
                 break
-            req=reconciler.ingest(frames,received)
+            req=phases.ingest(frames,received,receipt_elapsed)
             if req is not None and conn is not None:
                 try:
                     value=record(conn,predictor,cohort_id,req,evidence=reconciler.last_evidence)
@@ -196,16 +201,20 @@ def collect(*,duration_seconds=60,max_messages=5000,conn=None,predictor=None,coh
                     features.observe(req)
                 shadow_infer(shadow_predictor,req,reconciler.counts)
             windows.observe(receipt_elapsed,reconciler.counts,len(reconciler.schedules))
+        finished=time.monotonic()-start
     finally:
         sock.close()
         ctx.term()
-    return {"schema":"railnet-infoplus-capture-1","provider":PROVIDER,
+    report={"schema":"railnet-infoplus-capture-1","provider":PROVIDER,
             "mode":"shadow_diagnostic" if shadow_predictor is not None else ("diagnostic" if conn is None else "unverified_adapter_cohort"),
             "shadow_model_sha256":shadow_predictor.bundle_sha256 if shadow_predictor is not None else None,
-            "elapsed_seconds":round(time.monotonic()-start,3),**reconciler.summary(),
-            "capture_windows":windows.summary(time.monotonic()-start),
+            "elapsed_seconds":round(finished,3),**reconciler.summary(),
+            "capture_windows":windows.summary(finished),
+            "capture_phases":phases.summary(finished),
             "live_feature_support":features.summary() if features is not None else None,
             "limitations":"Provider-reported completed status, not independent ground truth. Best-effort feed may lose messages. Diagnostic counts are not forecast accuracy."}
+    validate_phase_counts(report,warmup_seconds)
+    return report
 
 
 @contextmanager

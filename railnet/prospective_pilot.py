@@ -14,6 +14,7 @@ import sqlite3
 import time
 
 from .infoplus import PROVIDER
+from .capture_phases import validate_warmup,validate_phase_counts
 from .infoplus_capture import collect,subscriber_lock
 from .ns_snapshots import utc_now
 from .prediction_ledger import register,records
@@ -29,7 +30,7 @@ def write_new(path,value):
         f.write(json.dumps(value,indent=2,allow_nan=False)+"\n")
 
 
-def run(directory,predictor,*,duration_seconds=600,max_messages=30000,
+def run(directory,predictor,*,duration_seconds=600,max_messages=30000,warmup_seconds=0,
         lock_path=Path("data/infoplus-subscriber.lock"),clock=utc_now,
         sleeper=time.sleep,collector=collect):
     """Register before the first receipt; never extend or overwrite a pilot."""
@@ -39,6 +40,7 @@ def run(directory,predictor,*,duration_seconds=600,max_messages=30000,
         or not 1<=duration_seconds<=900 or isinstance(max_messages,bool)
         or not isinstance(max_messages,int) or not 1<=max_messages<=50000):
         raise ValueError("Capture bounds: 1–900 seconds and 1–50000 messages")
+    validate_warmup(duration_seconds,warmup_seconds)
     directory=Path(directory)
     with subscriber_lock(lock_path):
         directory.mkdir(mode=0o700,parents=False,exist_ok=False)
@@ -51,9 +53,10 @@ def run(directory,predictor,*,duration_seconds=600,max_messages=30000,
             cohort=register(conn,predictor,PROVIDER,COHORT_ID,start,end,clock=clock)
             plan={"schema":"railnet-local-pilot-plan-1","cohort":cohort,
                   "duration_seconds":duration_seconds,"max_messages":max_messages,
+                  "warmup_seconds":warmup_seconds,
                   "registration_lead_seconds":LEAD_SECONDS,
                   "completion_margin_seconds":COMPLETION_MARGIN_SECONDS,
-                  "policy":"one connection, cold start included, first eligible origin only, no retries or extension"}
+                  "policy":"one connection, all receipts included in coverage; optional fixed warm-up emits no forecasts; first eligible origin only, no retries or extension"}
             write_new(directory/"plan.json",plan)
             started=None
             capture=None
@@ -65,8 +68,12 @@ def run(directory,predictor,*,duration_seconds=600,max_messages=30000,
                 started=stamp(clock().isoformat())
                 if started<start or seconds(end,started)<duration_seconds:
                     raise ValueError("Cannot fit capture into registered window")
+                opts={"warmup_seconds":warmup_seconds} if warmup_seconds else {}
                 capture=collector(duration_seconds=duration_seconds,max_messages=max_messages,
-                                  conn=conn,predictor=predictor,cohort_id=COHORT_ID)
+                                  conn=conn,predictor=predictor,cohort_id=COHORT_ID,**opts)
+                phases=validate_phase_counts(capture,warmup_seconds)
+                if phases is not None and phases["total_duration_seconds"]!=duration_seconds:
+                    raise ValueError("Capture duration differs from registered plan")
             except (Exception,KeyboardInterrupt) as exc:
                 # The original exception is propagated after writing a partial
                 # status report. No raw message text is put in the summary.
@@ -98,10 +105,12 @@ def main(argv=None):
     a.add_argument("--directory",type=Path,required=True)
     a.add_argument("--duration-seconds",type=int,default=600)
     a.add_argument("--max-messages",type=int,default=30000)
+    a.add_argument("--warmup-seconds",type=int,choices=(0,300),default=0,
+                   help="Fixed no-forecast prefix included in total duration")
     args=a.parse_args(argv)
     predictor=FrozenPredictor(args.model_dir,"historical")
     report=run(args.directory,predictor,duration_seconds=args.duration_seconds,
-               max_messages=args.max_messages)
+               max_messages=args.max_messages,warmup_seconds=args.warmup_seconds)
     print(json.dumps(report,indent=2,allow_nan=False))
     if report["status"]!="recorded" or not report["ledger_count_matches_capture"]:
         a.exit(2,"Pilot did not produce a verified matching ledger; inspect local summary.\n")
