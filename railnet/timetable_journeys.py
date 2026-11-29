@@ -82,7 +82,14 @@ def checksum(path):
 
 def read_schedule(paths,q,*,now=None):
     """Stream exact complete-month archives; read only scheduled-event columns."""
-    days=required_days(q)
+    return read_schedule_days(paths,required_days(q),now=now)
+
+
+def read_schedule_days(paths,days,*,now=None):
+    """Read the fixed schedule-only service dates for a bounded retrospective batch."""
+    days=set(days)
+    if not days or len(days)>16:
+        raise ValueError("Require 1–16 scheduled service dates")
     months={d[:7] for d in days}
     expected={f"services-{m}.csv.gz":m for m in months}
     paths=list(map(Path,paths))
@@ -201,6 +208,11 @@ def leg(service,i,j):
 
 def search(raw,q):
     timetable,audit=services(raw,q)
+    return search_prepared(timetable,audit,q)
+
+
+def search_prepared(timetable,audit,q):
+    """Reuse the validated timetable only for the same query service dates."""
     next_legs=defaultdict(list)
     if q.max_transfers:
         for s in timetable:
