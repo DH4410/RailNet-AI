@@ -11,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import numpy as np
 import pandas as pd
 
 COLUMNS={
@@ -41,17 +42,21 @@ def load_month(path):
     if dates!=expected:
         raise ValueError(f"Unexpected or incomplete calendar in {path.name}")
     d=pd.concat(selected,ignore_index=True)
+    for c in ("service","stop"):
+        d[c]=d[c].str.strip()
     invalid=d[["date","service","stop"]].eq("").any(axis=1)|d.stop.duplicated(keep=False)
     audit={"selected_stop_rows":len(d),"quarantined_identity_rows":int(invalid.sum())}
     d=d.loc[~invalid].copy()
     d.station=d.station.str.strip().str.upper()
     for c in ("arr","dep"):
-        valid=d[c].str.contains(r"(?:Z|[+-]\d\d:\d\d)$",regex=True)
+        valid=d[c].str.contains(r"(?:Z|[+-]\d{2}:?\d{2})$",regex=True)
         d[c]=pd.to_datetime(d[c].where(valid),format="mixed",utc=True,errors="coerce")
     for c in ("ad","dd"):
-        d[c]=pd.to_numeric(d[c],errors="coerce")
+        parsed=pd.to_numeric(d[c],errors="coerce")
+        d[c]=parsed.where(np.isfinite(parsed))
     for c in ("ac","dc"):
-        d[c]=d[c].str.strip().str.lower()
+        d[c]=d[c].str.strip().str.lower().replace(
+            {"1":"true","1.0":"true","0":"false","0.0":"false"})
     return d,audit
 
 
