@@ -223,3 +223,51 @@ def test_warmup_metadata_cannot_claim_early_record_as_active(tmp_path):
     summary_path.write_text(json.dumps(summary))
     with pytest.raises(ValueError,match="during registered warm-up"):
         verify_pilot(directory)
+
+
+def test_warmed_frozen_pilot_preserves_only_active_forecasts(tmp_path,keys):
+    """Fabricated messages, native historical model, no real outcomes/network."""
+    import os
+    from railnet.capture_phases import CapturePhases
+    from railnet.infoplus_capture import Reconciler
+    from railnet.prospective import FrozenPredictor,seconds
+    from test_infoplus import DAY,departure,schedule,SCHED_RECEIVED,DEPART_RECEIVED
+    from test_capture_phases import other_train
+
+    path=os.environ.get("RAILNET_HISTORICAL_BUNDLE")
+    if not path:
+        pytest.skip("Optional fixed historical artifact")
+    predictor=FrozenPredictor(path,"historical")
+    clock=Clock()
+    directory=tmp_path/"warmed"
+    def collector(*,duration_seconds,max_messages,conn,predictor,cohort_id,warmup_seconds):
+        start=clock()
+        r=Reconciler()
+        phases=CapturePhases(r,duration_seconds,warmup_seconds)
+        def receive(frames,receipt):
+            clock.now=datetime.fromisoformat(stamp(receipt))
+            return phases.ingest(frames,receipt,(clock.now-start).total_seconds())
+        receive(schedule(),SCHED_RECEIVED)
+        receive(other_train(schedule()),DAY+"T12:04:01Z")
+        assert receive(departure(delay="PT4M58S",actual="12:04:58",produced="12:04:59"),
+                       DAY+"T12:04:59Z") is None
+        assert receive(departure(delay="PT4M58S",actual="12:04:58",produced="12:05:10"),
+                       DAY+"T12:05:11Z") is None
+        req=receive(other_train(departure()),DEPART_RECEIVED)
+        assert req["train_number"]=="456"
+        value=record(conn,predictor,cohort_id,req,clock=clock,evidence=r.last_evidence)
+        r.counts["recorded_origins"]+=1
+        for row in value["prediction"]["forecasts"]:
+            r.counts["forecast:"+row["status"]]+=1
+        assert r.counts["forecast:estimated"]==4
+        clock.now=start+timedelta(seconds=duration_seconds)
+        return {"counts":dict(r.counts),"capture_phases":phases.summary(duration_seconds)}
+    report=run(directory,predictor,duration_seconds=600,warmup_seconds=300,
+               lock_path=tmp_path/"lock",clock=clock,sleeper=clock.sleep,collector=collector)
+    assert report["verified_recorded_origins"]==1
+    assert report["capture"]["capture_phases"]["warmup_counts"]["warmup_matched_not_recorded"]==1
+    package=tmp_path/"warmed.json"
+    original=seal(directory,keys[0][1],package)
+    restored=unseal(package,keys[0][0],tmp_path/"restored")
+    assert original["record_digest"]==restored["record_digest"]
+    assert restored["recorded_origins"]==1
