@@ -4,7 +4,7 @@ The audit is descriptive and uses complete monthly service archives from [Rijden
 
 ## Reproduce
 
-Install pandas 2.3.3 and use the exact complete monthly files, kept outside Git.
+Install NumPy 2.2.6 and pandas 2.3.3 and use the exact complete monthly files, kept outside Git.
 
 ```sh
 python -m railnet.commute_audit data/services-2026-08.csv.gz data/services-2026-09.csv.gz data/services-2026-10.csv.gz --output reports/commute-audit.json
@@ -44,3 +44,5 @@ python -m railnet.commute_dashboard reports/commute-audit.json --output reports/
 Open the HTML file directly in a browser. The static page is accessible without JavaScript, accounts, API credentials or network requests. Choose a station/direction, expand a weekday and compare windows. The dashboard verifies that pooled, monthly and cell counts reconcile before rendering. Sparse cells show their counts and support status, not a headline rate. The report never substitutes zero for a missing estimate. Monthly supported rates use the same fixed support gate as the pooled view.
 
 The workflow publishes both JSON and HTML as the `commute-audit` artifact. The compact Actions log omits the full calendar grid; it is available in the JSON artifact. The report is a retrospective archive view, not a current timetable or a live journey recommendation.
+
+Verified [real-data dashboard artifact](https://github.com/DH4410/RailNet-AI/actions/runs/46300936836/artifacts/15325629487) and [223 passing regression tests, 6 skipped](https://github.com/DH4410/RailNet-AI/actions/runs/46301116260) on the dashboard branch.

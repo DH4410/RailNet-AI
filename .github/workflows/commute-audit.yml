@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pandas==2.3.3
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3
       - name: Fetch complete August through October 2026 archives
         run: |
           mkdir -p data

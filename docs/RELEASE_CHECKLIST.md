@@ -6,11 +6,11 @@ This is a research prototype. Finishing the code and validating a public live pa
 |---|---|---|
 | Historical scheduled disruption model | Verified adaptive benchmark | Reproduce on a new chronological period before any promotion |
 | Frozen arrival delay model and intervals | Verified March–April 2025 holdout; checksummed training-only bundle | Keep frozen until an independently planned evaluation supports change |
-| Historical commute analysis | Verified complete Aug–Oct 2026 archives and chronological screen | Verify full-grid dashboard artifact after implementation changes |
+| Historical commute analysis | Verified complete Aug–Oct 2026 archives, chronological screen, and [full-grid offline dashboard](https://github.com/DH4410/RailNet-AI/actions/runs/46300936836) | Re-run on future completed archives as needed |
 | Live feed adapter | Bounded real-feed inference and paired cache experiment | Replicate fixed warm-up, investigate coverage and provider verification |
 | Prospective evaluation | First sealed cohort recovered and forecasts reproduced | Complete November 2026 archive publication, verified private cohort recovery, original-rule scoring |
 | Arrival monitor | Offline snapshot with synthetic and private ledger support | Real operational availability and freshness evidence |
-| Passenger journey planning | Earlier local-release prototype is not published as a runnable route planner here | Publish and validate timetable routing and transfer-aware journey probabilities; compare against a timetable-only baseline |
+| Passenger journey planning | [Verified scheduled direct/one-transfer search](https://github.com/DH4410/RailNet-AI/actions/runs/46301084928) | Validate matched joint outcomes, transfer-aware journey probabilities and chronological reliability ranking against the fixed timetable-only baseline |
 | Operations and deployment | CI and bounded diagnostic runs | Decide permitted feed use, deployment environment, security/privacy controls, incident response and ongoing service validation |
 | Refund helper | Separate local archive only | Optional distinct feature; validate current eligibility rules and keep passenger data private |
 

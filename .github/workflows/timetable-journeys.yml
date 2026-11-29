@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pandas==2.3.3 pytest
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 pytest
       - run: python -m pytest -q tests/test_timetable_journeys.py
       - name: Fetch complete October 2026 archive
         run: |

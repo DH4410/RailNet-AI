@@ -27,7 +27,9 @@
 
 - [Historical commute reliability screening](docs/COMMUTE_RELIABILITY.md): complete service archives, direct endpoint matching, outcome completeness, monthly summaries and fixed chronological checks of recurring weekday/time disruption. [Verified August–October results](docs/COMMUTE_RESULTS_2026_08_10.md). Full-grid offline HTML dashboard; separate from frozen arrival forecasting, no passenger data or causal attribution.
 
-These are research experiments and bounded live-feed captures, not a continuously operating passenger-facing prediction service. Historical accuracy is established only for the documented holdouts; prospective live accuracy remains unmeasured. The earlier routing, dashboard and refund code remains in the local release archive and is not yet fully published here. The repository's runnable commands are in the linked protocols. See the [research release checklist](docs/RELEASE_CHECKLIST.md) for completed milestones and outstanding validation gates.
+- [Historical timetable journey search](docs/TIMETABLE_JOURNEYS.md): direct and one-transfer NS IC/Sprinter alternatives from complete scheduled archives, verified on real October 2026 data. Earliest-arrival comparator only; no journey success probabilities yet.
+
+These are research experiments and bounded live-feed captures, not a continuously operating passenger-facing prediction service. Historical accuracy is established only for the documented holdouts; prospective live accuracy remains unmeasured. The published timetable search and offline dashboards supersede parts of the earlier local release; its probabilistic journey and refund helper code is not yet fully published here. The repository's runnable commands are in the linked protocols. See the [research release checklist](docs/RELEASE_CHECKLIST.md) for completed milestones and outstanding validation gates.
 
 **A research prototype for probabilistic railway journey planning, with a bounded live-data forecasting pipeline.**
 
