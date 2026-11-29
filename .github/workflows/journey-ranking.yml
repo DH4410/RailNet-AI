@@ -1,0 +1,46 @@
+name: RailNet historical joint journey ranking
+on:
+  push:
+    paths:
+      - 'railnet/timetable_journeys.py'
+      - 'railnet/journey_outcomes.py'
+      - 'railnet/journey_ranking.py'
+      - 'tests/test_journey_outcomes.py'
+      - 'tests/test_journey_ranking.py'
+      - '.github/workflows/journey-ranking.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-journey-ranking-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONHASHSEED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 pytest
+      - run: python -m pytest -q tests/test_timetable_journeys.py tests/test_journey_outcomes.py tests/test_journey_ranking.py
+      - name: Fetch fixed May–July 2026 complete archives
+        run: |
+          mkdir -p data
+          for m in 2026-05 2026-06 2026-07; do
+            curl --fail --location --retry 1 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$m.csv.gz" -o "data/services-$m.csv.gz" &
+          done
+          wait
+          for m in 2026-05 2026-06 2026-07; do gzip -t "data/services-$m.csv.gz" || exit 1; done
+      - name: Freeze earlier-month frequency model before July outcome loading
+        run: python -m railnet.journey_ranking data/services-2026-05.csv.gz data/services-2026-06.csv.gz data/services-2026-07.csv.gz --output reports/journey-ranking.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-journey-ranking
+          path: reports/journey-ranking.json
+          if-no-files-found: error
