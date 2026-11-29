@@ -69,3 +69,23 @@ def test_incomplete_calendar_and_duplicate_or_blank_ids(tmp_path):
     d,audit=load_month(archive(tmp_path,rows))
     assert d.empty
     assert audit["quarantined_identity_rows"]==4
+
+
+def test_missing_outcome_bounds_and_month_breakdown(tmp_path):
+    from railnet.commute_audit import disruption_bounds
+    assert disruption_bounds(2,8,10)==[20.0,40.0]
+    assert disruption_bounds(0,0,10)==[0.0,100.0]
+    assert disruption_bounds(0,0,0) is None
+    with pytest.raises(ValueError):
+        disruption_bounds(9,8,10)
+    day="2026-03-02"
+    records=[row(day,"a","a","HFD",dep=day+"T08:00:00+01:00",dc="false",dd="5"),
+             row(day,"b","b","HFD",dep=day+"T08:10:00+01:00",dc="false",dd="")]
+    data,_=load_month(archive(tmp_path,records))
+    obs,_=observations(data)
+    result=report(obs["Hoofddorp departures"])
+    assert result["total"]["disruption5_pct"]==100
+    assert result["total"]["disruption5_missing_outcome_bounds_pct"]==[50.0,100.0]
+    assert result["total"]["known_outcome_pct"]==50
+    assert result["by_archive_month"][0]["archive_month"]=="2026-03"
+    assert result["by_archive_month_and_weekday"][0]["day"]=="Monday"
