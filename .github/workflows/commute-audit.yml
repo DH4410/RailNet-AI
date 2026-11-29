@@ -1,0 +1,32 @@
+name: Leiden Hoofddorp historical reliability audit
+on:
+  push:
+    paths:
+      - '.github/workflows/commute-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pandas==2.3.3
+      - name: Fetch complete August through October 2026 archives
+        run: |
+          mkdir -p data
+          for m in 2026-08 2026-09 2026-10; do
+            curl --fail --location --retry 1 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$m.csv.gz" -o "data/services-$m.csv.gz" &
+          done
+          wait
+          for f in data/services-2026-*.csv.gz; do gzip -t "$f" || exit 1; done
+          test -f data/services-2026-08.csv.gz && test -f data/services-2026-09.csv.gz && test -f data/services-2026-10.csv.gz
+      - run: python -m railnet.commute_audit data/services-2026-08.csv.gz data/services-2026-09.csv.gz data/services-2026-10.csv.gz --output reports/commute-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: commute-audit
+          path: reports/commute-audit.json
