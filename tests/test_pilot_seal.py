@@ -208,3 +208,18 @@ def test_frozen_model_sealed_pilot_to_later_outcomes(tmp_path,keys):
     assert fetched["capture_funnel"]==result["capture_funnel"]
     assert fetched["archive_retrieval"]["sources"][0]["source"]=="existing_local_cache"
 
+
+
+def test_warmup_metadata_cannot_claim_early_record_as_active(tmp_path):
+    directory=pilot(tmp_path)
+    plan_path=directory/"plan.json"
+    summary_path=directory/"capture-summary.json"
+    plan=json.loads(plan_path.read_text())
+    summary=json.loads(summary_path.read_text())
+    plan["warmup_seconds"]=300
+    plan["duration_seconds"]=600
+    summary["plan_sha256"]=digest(plan)
+    plan_path.write_text(json.dumps(plan))
+    summary_path.write_text(json.dumps(summary))
+    with pytest.raises(ValueError,match="during registered warm-up"):
+        verify_pilot(directory)

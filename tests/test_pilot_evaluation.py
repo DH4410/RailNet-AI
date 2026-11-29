@@ -65,3 +65,26 @@ def test_funnel_rejects_inconsistent_counts_instead_of_reporting_metrics():
     evaluation["results"]["1"]["dispositions"]["scored"]=3
     with pytest.raises(ValueError,match="Per-horizon"):
         coverage_summary(summary,evaluation)
+
+
+def test_warmup_cost_is_retained_and_active_coverage_is_separate():
+    summary,evaluation=fixture()
+    cap=summary["capture"]
+    warm={"frames":12,"eligible_departure_reports":4,"reconciled_requests":1,
+          "warmup_matched_not_recorded":1}
+    active={"frames":18,"eligible_departure_reports":6,"reconciled_requests":2,
+            "recorded_origins":2,"forecast:estimated":5}
+    cap["counts"]["warmup_matched_not_recorded"]=1
+    cap["capture_phases"]={"schema":"railnet-capture-phases-1","warmup_seconds":300,
+        "total_duration_seconds":600,"warmup_observed_seconds":300,
+        "active_observed_seconds":300,"warmup_complete":True,"full_duration_complete":True,
+        "warmup_counts":warm,"active_counts":active}
+    out=coverage_summary(summary,evaluation)
+    assert out["recorded_fraction_of_eligible_reports"]==.2
+    assert out["recorded_fraction_of_active_eligible_reports"]==pytest.approx(2/6)
+    assert out["warmup_matched_not_recorded"]==1
+    assert out["warmup_eligible_departure_reports"]==4
+    warm["recorded_origins"]=1
+    active["recorded_origins"]=1
+    with pytest.raises(ValueError,match="warm-up forecast"):
+        coverage_summary(summary,evaluation)

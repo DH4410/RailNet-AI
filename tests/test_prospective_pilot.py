@@ -129,3 +129,38 @@ def test_capture_rejects_duration_beyond_registered_end_before_network():
                  clock=lambda:now-timedelta(seconds=20))
         with pytest.raises(ValueError,match="does not fit"):
             collect(duration_seconds=60,conn=conn,predictor=Predictor(),cohort_id=COHORT_ID)
+
+
+def test_warmup_protocol_is_declared_before_opening_connection(tmp_path):
+    from railnet.capture_phases import CapturePhases
+    from railnet.infoplus_capture import Reconciler
+    from test_infoplus import schedule,departure,SCHED_RECEIVED,DEPART_RECEIVED
+    clock=Clock()
+    directory=tmp_path/"warm-pilot"
+    calls=[]
+    def collector(*,duration_seconds,max_messages,conn,predictor,cohort_id,warmup_seconds):
+        plan=json.loads((directory/"plan.json").read_text())
+        assert plan["warmup_seconds"]==warmup_seconds==300
+        assert plan["duration_seconds"]==duration_seconds==600
+        assert plan["cohort"]==get_cohort(conn,cohort_id)
+        calls.append(1)
+        r=Reconciler()
+        gate=CapturePhases(r,duration_seconds,warmup_seconds)
+        gate.ingest(schedule(),SCHED_RECEIVED,240)
+        gate.ingest(departure(),DEPART_RECEIVED,299)
+        gate.ingest(departure(),DEPART_RECEIVED,300)
+        clock.sleep(600)
+        return {"counts":dict(r.counts),"capture_phases":gate.summary(600)}
+    result=run(directory,Predictor(),duration_seconds=600,warmup_seconds=300,
+               lock_path=tmp_path/"lock",clock=clock,sleeper=clock.sleep,collector=collector)
+    assert calls==[1]
+    assert result["status"]=="no_recorded_origins"
+    assert result["verified_recorded_origins"]==0
+    assert result["capture"]["capture_phases"]["warmup_counts"]["warmup_matched_not_recorded"]==1
+
+
+def test_bad_warmup_fails_before_creating_storage(tmp_path):
+    directory=tmp_path/"bad"
+    with pytest.raises(ValueError,match="Warm-up"):
+        run(directory,Predictor(),duration_seconds=300,warmup_seconds=300)
+    assert not directory.exists()
