@@ -11,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import numpy as np
 import pandas as pd
 
 COLUMNS={
@@ -41,17 +42,21 @@ def load_month(path):
     if dates!=expected:
         raise ValueError(f"Unexpected or incomplete calendar in {path.name}")
     d=pd.concat(selected,ignore_index=True)
+    for c in ("service","stop"):
+        d[c]=d[c].str.strip()
     invalid=d[["date","service","stop"]].eq("").any(axis=1)|d.stop.duplicated(keep=False)
     audit={"selected_stop_rows":len(d),"quarantined_identity_rows":int(invalid.sum())}
     d=d.loc[~invalid].copy()
     d.station=d.station.str.strip().str.upper()
     for c in ("arr","dep"):
-        valid=d[c].str.contains(r"(?:Z|[+-]\d\d:\d\d)$",regex=True)
+        valid=d[c].str.contains(r"(?:Z|[+-]\d{2}:?\d{2})$",regex=True)
         d[c]=pd.to_datetime(d[c].where(valid),format="mixed",utc=True,errors="coerce")
     for c in ("ad","dd"):
-        d[c]=pd.to_numeric(d[c],errors="coerce")
+        parsed=pd.to_numeric(d[c],errors="coerce")
+        d[c]=parsed.where(np.isfinite(parsed))
     for c in ("ac","dc"):
-        d[c]=d[c].str.strip().str.lower()
+        d[c]=d[c].str.strip().str.lower().replace(
+            {"1":"true","1.0":"true","0":"false","0.0":"false"})
     return d,audit
 
 
@@ -84,6 +89,16 @@ def observations(d):
     return out,{"ambiguous_station_rows":int(ambiguous.sum())}
 
 
+def disruption_bounds(events,known,scheduled):
+    """Identification bounds if every unknown outcome is good or disrupted."""
+    if not 0<=events<=known<=scheduled:
+        raise ValueError("Invalid disruption denominator")
+    if not scheduled:
+        return None
+    return [round(100*events/scheduled,2),
+            round(100*(events+scheduled-known)/scheduled,2)]
+
+
 def metrics(x):
     k=x.loc[x.known]
     completed=k.loc[~k.cancelled]
@@ -94,6 +109,8 @@ def metrics(x):
             **counts,"cancel_pct":round(100*c/n,2) if n else None,
             "disruption5_pct":round(100*(c+counts["delay5"])/n,2) if n else None,
             "disruption15_pct":round(100*(c+counts["delay15"])/n,2) if n else None,
+            "disruption5_missing_outcome_bounds_pct":disruption_bounds(c+counts["delay5"],n,len(x)),
+            "known_outcome_pct":round(100*n/len(x),2) if len(x) else None,
             "average_completed_delay":round(float(completed.delay.mean()),2) if len(completed) else None}
 
 
@@ -111,6 +128,7 @@ def aggregate(x,cols,minimum=1):
 def report(x):
     x=x.copy()
     local=x.scheduled.dt.tz_convert("Europe/Amsterdam")
+    x["archive_month"]=x.date.str.slice(0,7)
     x["day"]=local.dt.day_name()
     x["hour"]=local.dt.strftime("%H:00")
     x["time"]=local.dt.strftime("%H:%M")
@@ -125,6 +143,8 @@ def report(x):
     columns=["calendar_date","day","time","train","type","operator","delay"]
     top=x.loc[x.known&~x.cancelled].sort_values("delay",ascending=False).head(8)
     return {"total":metrics(x),"weekdays":week,
+            "by_archive_month":aggregate(x,["archive_month"],0),
+            "by_archive_month_and_weekday":aggregate(x,["archive_month","day"],0),
             "worst_two_hour_periods":ranked(aggregate(weekday,["period"],30),"disruption5_pct"),
             "worst_weekday_hour":ranked(aggregate(x,["day","hour"],20),"disruption5_pct"),
             "morning_slots":ranked(aggregate(morning,["time"],20),"disruption5_pct",6),
@@ -149,10 +169,10 @@ def main():
                        **audit,**route_audit})
         for name,x in obs.items():
             data.setdefault(name,[]).append(x)
-    result={"schema":"railnet-commute-audit-1","archives":audits,
+    result={"schema":"railnet-commute-audit-2","archives":audits,
             "source":"Rijden de Treinen, CC BY 4.0, complete monthly archives, no sampling",
             "method":"Known outcomes only for rates. Disruption5 = cancellation or completed arrival/departure >=5 min late. Journey cancellation = planned origin departure or destination arrival cancelled. Exact endpoint match only; no transfers. Local scheduled time. Counts are planned events, not passengers.",
-            "limitations":"Missing planned times, ambiguous identities and trains omitted from the original schedule cannot be counted. Planned works can affect observed cancellation rates. Cause is not in this data. Historical rates are not future probabilities.",
+            "limitations":"Missing planned times, ambiguous identities and trains omitted from the original schedule cannot be counted. Planned works can affect observed cancellation rates. Cause is not in this data. Historical rates are not future probabilities. Missing-outcome bounds are worst-case identification bounds, not confidence intervals. Monthly and weekday breakdowns are descriptive, not independent samples.",
             "results":{name:report(pd.concat(xs,ignore_index=True)) for name,xs in data.items()}}
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
