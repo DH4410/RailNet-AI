@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from .commute_patterns import recurring_patterns
+from .commute_grid import calendar_grid
 
 COLUMNS={
     "Service:RDT-ID":"service","Service:Date":"date","Service:Train number":"train",
@@ -136,6 +137,7 @@ def report(x, archive_months=None):
     x["time"]=local.dt.strftime("%H:%M")
     x["calendar_date"]=local.dt.strftime("%Y-%m-%d")
     x["period"]=local.dt.hour.map(lambda h:f"{h//2*2:02d}:00-{h//2*2+2:02d}:00")
+    months=archive_months if archive_months is not None else sorted(x.archive_month.unique())
     def ranked(rows,key,limit=8):
         return sorted(rows,key=lambda r:(-r[key],-r["known"]))[:limit]
     week=aggregate(x,["day"])
@@ -147,7 +149,8 @@ def report(x, archive_months=None):
     return {"total":metrics(x),"weekdays":week,
             "by_archive_month":aggregate(x,["archive_month"],0),
             "by_archive_month_and_weekday":aggregate(x,["archive_month","day"],0),
-            "recurring_disruption_screen":recurring_patterns(x, archive_months if archive_months is not None else sorted(x.archive_month.unique())),
+            "calendar_grid":calendar_grid(x,months),
+            "recurring_disruption_screen":recurring_patterns(x,months),
             "worst_two_hour_periods":ranked(aggregate(weekday,["period"],30),"disruption5_pct"),
             "worst_weekday_hour":ranked(aggregate(x,["day","hour"],20),"disruption5_pct"),
             "morning_slots":ranked(aggregate(morning,["time"],20),"disruption5_pct",6),
@@ -173,14 +176,18 @@ def main():
         for name,x in obs.items():
             data.setdefault(name,[]).append(x)
     months=sorted(p.name[9:16] for p in a.archives)
-    result={"schema":"railnet-commute-audit-3","archives":audits,
+    result={"schema":"railnet-commute-audit-4","archives":audits,
             "source":"Rijden de Treinen, CC BY 4.0, complete monthly archives, no sampling",
             "method":"Known outcomes only for rates. Disruption5 = cancellation or completed arrival/departure >=5 min late. Journey cancellation = planned origin departure or destination arrival cancelled. Exact endpoint match only; no transfers. Local scheduled time. Counts are planned events, not passengers.",
             "limitations":"Missing planned times, ambiguous identities and trains omitted from the original schedule cannot be counted. Planned works can affect observed cancellation rates. Cause is not in this data. Historical rates are not future probabilities. Missing-outcome bounds are worst-case identification bounds, not confidence intervals. Monthly and weekday breakdowns are descriptive, not independent samples.",
             "results":{name:report(pd.concat(xs,ignore_index=True),months) for name,xs in data.items()}}
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
-    print(json.dumps(result,separators=(",",":"),allow_nan=False))
+    # Full grids belong in the artifact, not the Actions log.
+    summary={**result,"calendar_grid_in_artifact":True,
+             "results":{k:{a:b for a,b in v.items() if a!="calendar_grid"}
+                        for k,v in result["results"].items()}}
+    print(json.dumps(summary,separators=(",",":"),allow_nan=False))
 
 
 if __name__=="__main__":
