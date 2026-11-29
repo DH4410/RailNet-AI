@@ -89,3 +89,16 @@ def test_missing_outcome_bounds_and_month_breakdown(tmp_path):
     assert result["total"]["known_outcome_pct"]==50
     assert result["by_archive_month"][0]["archive_month"]=="2026-03"
     assert result["by_archive_month_and_weekday"][0]["day"]=="Monday"
+
+
+def test_report_preserves_complete_month_with_no_observations(tmp_path):
+    day="2026-03-02"
+    records=[row(day,"a","a","HFD",dep=day+"T08:00:00+01:00",dc="false",dd="5")]
+    data,_=load_month(archive(tmp_path,records))
+    obs,_=observations(data)
+    result=report(obs["Hoofddorp departures"],["2026-03","2026-04","2026-05"])
+    screen=result["recurring_disruption_screen"]
+    assert screen["development_months"]==["2026-03","2026-04"]
+    assert screen["replication_month"]=="2026-05"
+    assert screen["candidate_count"]==0
+    assert screen["status"]=="screen_complete"

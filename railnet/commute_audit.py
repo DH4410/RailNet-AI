@@ -14,6 +14,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from .commute_patterns import recurring_patterns
+
 COLUMNS={
     "Service:RDT-ID":"service","Service:Date":"date","Service:Train number":"train",
     "Service:Type":"type","Service:Company":"operator","Stop:RDT-ID":"stop",
@@ -125,7 +127,7 @@ def aggregate(x,cols,minimum=1):
     return rows
 
 
-def report(x):
+def report(x, archive_months=None):
     x=x.copy()
     local=x.scheduled.dt.tz_convert("Europe/Amsterdam")
     x["archive_month"]=x.date.str.slice(0,7)
@@ -145,6 +147,7 @@ def report(x):
     return {"total":metrics(x),"weekdays":week,
             "by_archive_month":aggregate(x,["archive_month"],0),
             "by_archive_month_and_weekday":aggregate(x,["archive_month","day"],0),
+            "recurring_disruption_screen":recurring_patterns(x, archive_months if archive_months is not None else sorted(x.archive_month.unique())),
             "worst_two_hour_periods":ranked(aggregate(weekday,["period"],30),"disruption5_pct"),
             "worst_weekday_hour":ranked(aggregate(x,["day","hour"],20),"disruption5_pct"),
             "morning_slots":ranked(aggregate(morning,["time"],20),"disruption5_pct",6),
@@ -169,11 +172,12 @@ def main():
                        **audit,**route_audit})
         for name,x in obs.items():
             data.setdefault(name,[]).append(x)
-    result={"schema":"railnet-commute-audit-2","archives":audits,
+    months=sorted(p.name[9:16] for p in a.archives)
+    result={"schema":"railnet-commute-audit-3","archives":audits,
             "source":"Rijden de Treinen, CC BY 4.0, complete monthly archives, no sampling",
             "method":"Known outcomes only for rates. Disruption5 = cancellation or completed arrival/departure >=5 min late. Journey cancellation = planned origin departure or destination arrival cancelled. Exact endpoint match only; no transfers. Local scheduled time. Counts are planned events, not passengers.",
             "limitations":"Missing planned times, ambiguous identities and trains omitted from the original schedule cannot be counted. Planned works can affect observed cancellation rates. Cause is not in this data. Historical rates are not future probabilities. Missing-outcome bounds are worst-case identification bounds, not confidence intervals. Monthly and weekday breakdowns are descriptive, not independent samples.",
-            "results":{name:report(pd.concat(xs,ignore_index=True)) for name,xs in data.items()}}
+            "results":{name:report(pd.concat(xs,ignore_index=True),months) for name,xs in data.items()}}
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
     print(json.dumps(result,separators=(",",":"),allow_nan=False))
