@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import math
 from pathlib import Path
 import time
 
@@ -35,7 +36,6 @@ class PairedCacheAudit:
         self.pairs=Counter()
         self.messages=0
         self.last_elapsed=0.
-        self.end_seen=False
 
     def begin_evaluation(self):
         if self.prefix_counts is None:
@@ -48,7 +48,7 @@ class PairedCacheAudit:
             self.cold.seen.update(self.warm.seen)
 
     def ingest(self,frames,received_at,elapsed):
-        if (not self.last_elapsed<=elapsed<self.warmup_seconds+self.evaluation_seconds):
+        if (not math.isfinite(elapsed) or not self.last_elapsed<=elapsed<self.warmup_seconds+self.evaluation_seconds):
             raise ValueError("Receipt outside monotonic capture window")
         self.last_elapsed=elapsed
         self.messages+=1
@@ -72,7 +72,7 @@ class PairedCacheAudit:
         # intersection of successful matches.
 
     def summary(self,elapsed):
-        if elapsed<self.last_elapsed:
+        if not math.isfinite(elapsed) or elapsed<self.last_elapsed:
             raise ValueError("Invalid completion time")
         prefix_complete=elapsed>=self.warmup_seconds
         prefix=self.prefix_counts if self.prefix_counts is not None else self.warm.counts
@@ -86,8 +86,14 @@ class PairedCacheAudit:
         co=self.pairs["cold_only"]
         if both+wo+co>n or both+wo!=warm_eval["reconciled_requests"] or both+co!=cold_eval["reconciled_requests"]:
             raise ValueError("Paired match counts do not reconcile")
+        # A receipt is not a distinct departure opportunity. The bounded
+        # capture can process at most 50,000 frames, no more than the origin
+        # cache capacity. Verify the denominator against retained keys anyway.
+        prefix_seen=(self.prefix_origin_entries if self.prefix_counts is not None
+                     else len(self.warm.seen))
+        unique=self.distinct_counts(prefix,warm_eval,cold_eval,prefix_seen,both,wo,co)
         observed=max(0,min(self.evaluation_seconds,elapsed-self.warmup_seconds))
-        return {"schema":"railnet-paired-cache-audit-1",
+        return {"schema":"railnet-paired-cache-audit-2",
                 "protocol":{"warmup_seconds":self.warmup_seconds,
                             "evaluation_seconds":self.evaluation_seconds,
                             "shared_warmup_origin_exclusion":True,
@@ -108,9 +114,57 @@ class PairedCacheAudit:
                 "warm_match_fraction":(both+wo)/n if n else None,
                 "cold_match_fraction":(both+co)/n if n else None,
                 "paired_match_fraction_difference":(wo-co)/n if n else None,
+                "distinct_origin_coverage":unique,
                 "warm_evaluation_counts":dict(sorted(warm_eval.items())),
                 "cold_evaluation_counts":dict(sorted(cold_eval.items())),
-                "limitations":"One bounded best-effort capture; duplicate eligible reports are included in both denominators. Warm-only/cold-only are paired receipt-level matching outcomes, not unique-train coverage or ML accuracy. No future schedules or historical outcomes used."}
+                "limitations":"One bounded best-effort capture. Legacy fractions include duplicate eligible reports; distinct-origin coverage excludes repeated origin keys and includes cold-start costs. A distinct origin is not a unique train, a census of services or an accurate forecast. Matching-only counterfactuals do not include inference time or computation failures. No future schedules or historical outcomes used."}
+
+
+    def distinct_counts(self,prefix,warm,cold,prefix_seen,both,wo,co):
+        def first(counts):
+            total=counts["eligible_departure_reports"]
+            duplicates=counts["rejected:duplicate_origin"]
+            if not 0<=duplicates<=total:
+                raise ValueError("Invalid duplicate-origin count")
+            return total-duplicates
+        prefix_n=first(prefix)
+        active_n=first(warm)
+        if active_n!=first(cold) or warm["rejected:duplicate_origin"]!=cold["rejected:duplicate_origin"]:
+            raise ValueError("Paired distinct-origin denominator differs")
+        prefix_matched=prefix["reconciled_requests"]
+        active_matched=both+wo
+        if not 0<=prefix_matched<=prefix_n or both+wo+co>active_n:
+            raise ValueError("Distinct-origin match counts do not reconcile")
+        # A cache eviction could let an old origin be counted twice. Never
+        # claim a deduplicated denominator if retained keys contradict it.
+        reliable=(prefix_n==prefix_seen and
+                  len(self.warm.seen)==prefix_n+active_n and
+                  (self.prefix_counts is None or
+                   self.warm.seen.keys()==self.cold.seen.keys()))
+        if not reliable:
+            return {"status":"unavailable_origin_cache_loss",
+                    "note":"Retained origin keys do not reconcile; distinct-origin fractions withheld."}
+        full_n=prefix_n+active_n
+        def frac(n,d):
+            return n/d if d else None
+        return {"status":"verified_retained_origin_keys",
+                "prefix_distinct_origins":prefix_n,
+                "prefix_duplicate_receipts":prefix["rejected:duplicate_origin"],
+                "prefix_matched_origins":prefix_matched,
+                "evaluation_distinct_origins":active_n,
+                "evaluation_duplicate_receipts":warm["rejected:duplicate_origin"],
+                "both_matched":both,"warm_only":wo,"cold_only":co,
+                "neither_matched":active_n-both-wo-co,
+                "active_warm_match_fraction":frac(active_matched,active_n),
+                "active_cold_match_fraction":frac(both+co,active_n),
+                "active_paired_difference":frac(wo-co,active_n),
+                "full_session_distinct_origins":full_n,
+                "full_session_warmup_gated_match_fraction":frac(active_matched,full_n),
+                "full_session_continuous_matching_fraction":frac(prefix_matched+active_matched,full_n),
+                "suppressed_prefix_matches":prefix_matched,
+                "note":"Distinct scheduled origin keys, not trains or passengers. "
+                       "Continuous matching is an outcome-free same-cache comparator, not actual inference. "
+                       "The warm-up-gated full-session denominator includes prefix origins."}
 
 
 def capture(warmup_seconds=300,evaluation_seconds=300,max_messages=30000):

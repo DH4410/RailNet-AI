@@ -72,3 +72,54 @@ def test_incomplete_windows_and_bounds_do_not_report_success():
         PairedCacheAudit(600,600)
     with pytest.raises(ValueError,match="message bound"):
         capture(1,1,max_messages=50001)
+
+
+def test_distinct_origins_exclude_prefix_and_active_duplicate_receipts():
+    a=PairedCacheAudit(300,300)
+    a.ingest(schedule(),SCHED_RECEIVED,290)
+    a.ingest(departure(),DEPART_RECEIVED,295)
+    a.ingest(departure(),DEPART_RECEIVED,296)
+    a.ingest(departure(),DEPART_RECEIVED,301)
+    a.ingest(departure(number="456",rit_id="456"),DEPART_RECEIVED,302)
+    a.ingest(departure(number="456",rit_id="456"),DEPART_RECEIVED,303)
+    r=a.summary(600)
+    u=r["distinct_origin_coverage"]
+    assert u["status"]=="verified_retained_origin_keys"
+    assert r["eligible_departure_reports"]==3
+    assert u["prefix_distinct_origins"]==u["prefix_duplicate_receipts"]==1
+    assert u["evaluation_distinct_origins"]==1
+    assert u["evaluation_duplicate_receipts"]==2
+    assert u["neither_matched"]==1
+    assert u["full_session_distinct_origins"]==2
+    assert u["suppressed_prefix_matches"]==1
+    assert u["full_session_warmup_gated_match_fraction"]==0
+    assert u["full_session_continuous_matching_fraction"]==0.5
+
+
+def test_distinct_warm_only_match_and_empty_prefix():
+    a=PairedCacheAudit(300,300)
+    a.ingest(schedule(),SCHED_RECEIVED,299)
+    a.ingest(departure(),DEPART_RECEIVED,301)
+    a.ingest(departure(),DEPART_RECEIVED,302)
+    u=a.summary(600)["distinct_origin_coverage"]
+    assert u["evaluation_distinct_origins"]==1
+    assert u["evaluation_duplicate_receipts"]==1
+    assert u["active_warm_match_fraction"]==1
+    assert u["active_cold_match_fraction"]==0
+    assert u["active_paired_difference"]==1
+    assert u["full_session_warmup_gated_match_fraction"]==1
+    assert u["full_session_continuous_matching_fraction"]==1
+
+
+def test_distinct_origin_loss_withholds_rates_and_empty_is_not_zero():
+    a=PairedCacheAudit(300,300)
+    assert a.summary(0)["distinct_origin_coverage"]["active_warm_match_fraction"] is None
+    a.ingest(departure(),DEPART_RECEIVED,301)
+    a.warm.seen.clear()
+    u=a.summary(600)["distinct_origin_coverage"]
+    assert u["status"]=="unavailable_origin_cache_loss"
+    assert "active_warm_match_fraction" not in u
+    with pytest.raises(ValueError,match="completion"):
+        a.summary(float("nan"))
+    with pytest.raises(ValueError,match="monotonic"):
+        a.ingest(departure(),DEPART_RECEIVED,float("inf"))
