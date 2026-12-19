@@ -35,3 +35,32 @@ python -m railnet.journey_ranking data/services-2026-05.csv.gz data/services-202
 ```
 
 Source: Rijden de Treinen, CC BY 4.0, complete monthly archives. The workflow publishes aggregate results only. The original November prospective pilot and all frozen arrival model parameters remain unchanged.
+
+## Paired decision-effect audit
+
+The replication report also records `paired_decision_effect`, without changing
+any trained frequencies, thresholds, candidate enumeration, choice, or Brier
+score. An effect of +0.03 means a three-percentage-point improvement of the
+selected policy over the timetable policy in the specified historical query set,
+not a forecast of future performance. Negative values favor the timetable policy.
+
+- Known-pair means compare both choices on the same query, with a separate mean
+  for queries where the policy actually changes the itinerary.
+- Missing-outcome bounds allow every unknown binary outcome to be either success
+  or failure. An unchanged itinerary contributes exactly zero to the difference,
+  even if its outcome is unknown. A changed itinerary with only one known outcome
+  gets the corresponding one-sided bounds; two unknown outcomes allow −1 to +1.
+- Bounds are reported across all candidate-bearing queries, across changed
+  queries only, and with equal weight per local query date, overall and by route.
+  Empty queries are still counted separately in `paired_query_counts` and are
+  not included in these policy-effect denominators. No eligible pairs yields
+  null rather than a fabricated estimate.
+- The bounds are conservative descriptions of missing labels, not statistical
+  confidence intervals. Correlation between shared trains and a small number of
+  query dates still limit inference. This audit is supplementary and must not
+  be used to tune or promote the frozen ranking rule on July results.
+
+A schedule-only SHA-256 fingerprint is stored with each locked selection so
+scoring rejects a swapped query or reordered candidate list even if its length
+is unchanged. This is an integrity check against accidental misalignment, not
+a signed or externally witnessed prospective seal.
