@@ -47,3 +47,12 @@ the trains operated. Existing output files are never overwritten.
 
 The historical timetable integration workflow now publishes HTML alongside
 the original JSON reports for both station pairs.
+
+### Browser acceptance checks
+
+The timetable integration workflow also opens the generated synthetic demo and
+both historical HTML reports in Chromium. It verifies source labels and counts,
+keyboard and pointer interaction with the expandable train details, no horizontal
+overflow at desktop/390 px/320 px viewport widths, no page errors, and no
+automatic external HTTP(S) requests. Desktop and mobile PNG screenshots are
+published alongside the fixed reports for visual inspection.

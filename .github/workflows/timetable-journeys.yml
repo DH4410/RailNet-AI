@@ -6,6 +6,7 @@ on:
       - 'railnet/timetable_report.py'
       - 'tests/test_timetable_journeys.py'
       - 'tests/test_timetable_report.py'
+      - 'scripts/check_timetable_report.py'
       - '.github/workflows/timetable-journeys.yml'
   workflow_dispatch:
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   search:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,10 +61,17 @@ jobs:
         run: |
           python -m railnet.timetable_report reports/leiden-hoofddorp.json --output reports/leiden-hoofddorp.html
           python -m railnet.timetable_report reports/leiden-utrecht.json --output reports/leiden-utrecht.html
+      - name: Check offline timetable reports in Chromium
+        run: |
+          python -m railnet.timetable_report --demo --output reports/demo-timetable.html
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python scripts/check_timetable_report.py reports/demo-timetable.html --historical reports/leiden-hoofddorp.html reports/leiden-hoofddorp.json --historical reports/leiden-utrecht.html reports/leiden-utrecht.json --screenshot-dir reports/screenshots
       - uses: actions/upload-artifact@v4
         with:
           name: historical-timetable-search
           path: |
             reports/*.json
             reports/*.html
+            reports/screenshots/
           if-no-files-found: error
