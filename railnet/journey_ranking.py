@@ -16,7 +16,8 @@ import pandas as pd
 from .timetable_journeys import (query,required_days,read_schedule_days,
                                 services,search_prepared)
 from .journey_outcomes import requested,read_endpoints,evaluate,summarize
-from .journey_decision_audit import decision_effect,summarize_effects
+from .journey_decision_audit import (decision_effect,summarize_effects,
+                                    timing_effect,summarize_timing)
 
 MONTHS=("2026-05","2026-06","2026-07")
 QUERIES=(("LEDN","HFD","07:00",60,40),("HFD","LEDN","16:00",60,40),
@@ -138,6 +139,8 @@ def score_locked(scored,locked):
     by_day=defaultdict(list)
     effects=[]
     effects_by_scope=defaultdict(list)
+    timing=[]
+    timing_by_scope=defaultdict(list)
     for entry,choice in zip(scored,locked):
         r,o=entry["search"],entry["outcomes"]
         if choice.get("schedule_sha256")!=schedule_fingerprint(r):
@@ -152,10 +155,14 @@ def score_locked(scored,locked):
         route=" to ".join(scope(r))
         # Retain an explicit empty audit for routes without any candidates.
         route_effects=effects_by_scope[route]
+        route_timing=timing_by_scope[route]
         if o:
             record=(day(r),decision_effect(o,a,b))
             effects.append(record)
             route_effects.append(record)
+            time_record=timing_effect(r,o,a,b)
+            timing.append(time_record)
+            route_timing.append(time_record)
         dispositions.extend(o)
         for out,p in zip(o,ps):
             y=out["completed_by_deadline"]
@@ -188,6 +195,9 @@ def score_locked(scored,locked):
             "paired_decision_effect":{"overall":summarize_effects(effects),
                 "by_route":{k:summarize_effects(v) for k,v in effects_by_scope.items()},
                 "interpretation":"Selected minus timetable baseline success fraction; missing-outcome bounds are descriptive, not confidence intervals. Empty searches are excluded."},
+            "paired_timing_effect":{"overall":summarize_timing(timing),
+                "by_route":{k:summarize_timing(v) for k,v in timing_by_scope.items()},
+                "interpretation":"Selected minus timetable baseline arrival time in minutes. Observed differences require two completed itinerary proxies with known arrival times (including late completions); unavailable outcomes are not imputed. Descriptive only."},
             "candidate_brier":{"scored":len(losses),"local_query_days":len(by_day),
                                "group_or_fallback":average(losses,0),"route_rate":average(losses,1),
                                "day_equal_weight_group_or_fallback":average(day_means,0),

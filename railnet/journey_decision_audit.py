@@ -68,3 +68,82 @@ def summarize_effects(records):
             if day_bounds else None
         ),
     }
+
+
+def timing_effect(search, outcomes, baseline, selected):
+    """Measure planned and observed arrival differences for a locked query.
+
+    The observed arrival proxy is comparable only when both itineraries
+    completed, including late completions. Missing/uncompleted outcomes are
+    excluded, not silently assigned a delay or the deadline.
+    """
+    from datetime import datetime
+
+    def parse(value):
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.utcoffset() is None:
+            raise ValueError("Expected offset-aware arrival timestamp")
+        return dt
+
+    journeys = search["journeys"]
+    planned = (
+        parse(journeys[selected]["scheduled_arrival_utc"])
+        - parse(journeys[baseline]["scheduled_arrival_utc"])
+    ).total_seconds() / 60
+    if planned < 0:
+        raise ValueError("Selected arrival precedes earliest-arrival baseline")
+
+    a, b = outcomes[baseline], outcomes[selected]
+    completed = {"completed_by_deadline", "completed_late"}
+    actual = None
+    if (a["status"] in completed and b["status"] in completed
+        and a.get("actual_arrival_utc") is not None
+        and b.get("actual_arrival_utc") is not None):
+        actual = (parse(b["actual_arrival_utc"]) -
+                  parse(a["actual_arrival_utc"])).total_seconds() / 60
+    effect = decision_effect(outcomes, baseline, selected)
+    return {
+        "changed": effect["changed"],
+        "planned_minutes": planned,
+        "observed_minutes": actual,
+        "later_without_known_deadline_gain": (
+            effect["changed"] and planned > 0 and effect["known_pair"]
+            and effect["known_difference"] <= 0
+        ),
+    }
+
+
+def summarize_timing(records):
+    """Report signed arrival differences with their explicit denominators."""
+    from statistics import median
+
+    records = list(records)
+    changed = [r for r in records if r["changed"]]
+
+    def summarize(rows):
+        planned = [r["planned_minutes"] for r in rows]
+        observed = [r["observed_minutes"] for r in rows
+                    if r["observed_minutes"] is not None]
+
+        def stats(values):
+            return {
+                "count": len(values),
+                "mean": sum(values) / len(values) if values else None,
+                "median": median(values) if values else None,
+                "min": min(values) if values else None,
+                "max": max(values) if values else None,
+            }
+
+        return {
+            "queries": len(rows),
+            "scheduled_arrival_difference_minutes": stats(planned),
+            "observed_arrival_difference_minutes": stats(observed),
+            "observed_unavailable_pairs": len(rows) - len(observed),
+            "observed_selected_earlier": sum(v < 0 for v in observed),
+            "observed_equal_arrival": sum(v == 0 for v in observed),
+            "observed_selected_later": sum(v > 0 for v in observed),
+            "scheduled_later_without_known_deadline_gain":
+                sum(r["later_without_known_deadline_gain"] for r in rows),
+        }
+
+    return {"all_queries": summarize(records), "changed_queries": summarize(changed)}

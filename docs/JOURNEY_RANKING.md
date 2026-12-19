@@ -64,3 +64,35 @@ A schedule-only SHA-256 fingerprint is stored with each locked selection so
 scoring rejects a swapped query or reordered candidate list even if its length
 is unchanged. This is an integrity check against accidental misalignment, not
 a signed or externally witnessed prospective seal.
+
+### Verified first paired-effect run
+
+The [December 19, 2026 historical workflow](https://github.com/DH4410/RailNet-AI/actions/runs/50503619834)
+reproduced the fixed May–July experiment on real archives. July had 350 known
+candidate outcomes across 18 queries and six local dates; the timetable policy
+and group policy each succeeded by the deadline on all 18 paired queries.
+Five locked choices changed (all Leiden to Utrecht), with zero improvements,
+zero worsenings and no missing paired outcomes. The overall and changed-only
+missing-outcome difference bounds were both [0, 0]. The group/fallback Brier
+score was 0.124637 versus 0.123892 for the route-rate baseline (lower is better).
+These results do not support promotion or tuning on July. They describe a small,
+retrospective, correlated query set, not live or future passenger performance.
+
+### Arrival-time trade-off audit
+
+The ranking report additionally measures the cost of each locked decision
+in `paired_timing_effect`: the selected itinerary's scheduled arrival minus the
+earliest-arrival timetable choice, in minutes. For two completed itinerary
+proxies with known actual arrival times, it also measures the observed arrival
+difference, including late completions. Positive differences mean later
+arrival, negative differences mean earlier arrival. No delay is imputed for
+cancellations, missed connections, unknown outcomes, or missing arrival times.
+
+For all candidate-bearing queries and changed choices only, overall and by
+route, the report gives the count, mean, median, minimum and maximum differences.
+It separately reports the number of unavailable observed pairs, the number of
+earlier/equal/later observed arrivals, and how often a changed itinerary was
+scheduled later without a known improvement in deadline success. Equal binary
+success does not establish equal travel time. These are descriptive itinerary
+proxies, including the archive's minute-level precision limitations; they are
+neither a new optimization objective nor a justification to retune July.

@@ -4,7 +4,9 @@ from itertools import product
 import json
 import unittest
 
-from railnet.journey_decision_audit import decision_effect, summarize_effects
+from railnet.journey_decision_audit import (
+    decision_effect, summarize_effects, timing_effect, summarize_timing,
+)
 from railnet.journey_ranking import features, select, score_locked
 
 
@@ -113,6 +115,69 @@ class DecisionEffectTests(unittest.TestCase):
         self.assertAlmostEqual(result["candidate_brier"]["group_or_fallback"], .01)
         self.assertEqual(result["paired_decision_effect"]["overall"]
                          ["all_query_missing_outcome_bounds"], [1, 1])
+
+    def test_arrival_time_tradeoff_preserves_observed_sign_and_deadline_labels(self):
+        r = report()
+        o = outcomes(1, 1)
+        # The later-scheduled selected itinerary actually arrives three minutes earlier.
+        o[0]["actual_arrival_utc"] = "2026-07-13T05:49:00+00:00"
+        o[1]["actual_arrival_utc"] = "2026-07-13T07:46:00+02:00"
+        effect = timing_effect(r, o, 0, 1)
+        self.assertEqual(effect["planned_minutes"], 10)
+        self.assertEqual(effect["observed_minutes"], -3)
+        self.assertTrue(effect["later_without_known_deadline_gain"])
+        self.assertEqual(summarize_timing([effect])["changed_queries"]
+                         ["observed_selected_earlier"], 1)
+
+    def test_observed_time_requires_both_completed_itineraries(self):
+        r = report()
+        o = outcomes(0, 1)
+        o[0]["status"] = "missed_transfer"
+        o[0]["actual_arrival_utc"] = "2026-07-13T05:50:00+00:00"
+        o[1]["actual_arrival_utc"] = "2026-07-13T05:45:00+00:00"
+        unavailable = timing_effect(r, o, 0, 1)
+        self.assertIsNone(unavailable["observed_minutes"])
+        self.assertFalse(unavailable["later_without_known_deadline_gain"])
+        o[0]["status"] = "completed_late"
+        o[0]["actual_arrival_utc"] = "2026-07-13T06:10:00+00:00"
+        late = timing_effect(r, o, 0, 1)
+        self.assertEqual(late["observed_minutes"], -25)
+        summary = summarize_timing([unavailable, late])["all_queries"]
+        self.assertEqual(summary["observed_unavailable_pairs"], 1)
+        self.assertEqual(summary["observed_arrival_difference_minutes"]["count"], 1)
+        self.assertEqual(summary["observed_arrival_difference_minutes"]["mean"], -25)
+
+    def test_unchanged_missing_and_empty_timing(self):
+        r = report()
+        o = outcomes(None, 1)
+        unchanged = timing_effect(r, o, 0, 0)
+        s = summarize_timing([unchanged])
+        self.assertEqual(s["all_queries"]["scheduled_arrival_difference_minutes"]["mean"], 0)
+        self.assertIsNone(s["all_queries"]["observed_arrival_difference_minutes"]["mean"])
+        self.assertEqual(s["all_queries"]["observed_unavailable_pairs"], 1)
+        self.assertIsNone(s["changed_queries"]["scheduled_arrival_difference_minutes"]["mean"])
+        self.assertEqual(summarize_timing([])["all_queries"]["queries"], 0)
+
+    def test_timing_reports_stats_by_route_without_imputing(self):
+        r = report()
+        route = {"rows": 80, "known": 80, "days": 6, "successes": 40}
+        groups = {
+            features(r, r["journeys"][i]):
+            {"rows": 40, "known": 40, "days": 6, "successes": 40 * i}
+            for i in range(2)
+        }
+        lock = select(({("LEDN", "HFD"): route}, groups), r)
+        o = outcomes(1, 1)
+        o[0]["actual_arrival_utc"] = "2026-07-13T05:30:00+00:00"
+        o[1]["actual_arrival_utc"] = "2026-07-13T05:42:00+00:00"
+        result = score_locked([{"search": r, "outcomes": o}], [lock])
+        timing = result["paired_timing_effect"]
+        self.assertEqual(timing["overall"], timing["by_route"]["LEDN to HFD"])
+        self.assertEqual(timing["overall"]["changed_queries"]
+                         ["observed_arrival_difference_minutes"]["mean"], 12)
+        self.assertEqual(timing["overall"]["changed_queries"]
+                         ["scheduled_later_without_known_deadline_gain"], 1)
+        json.dumps(result, allow_nan=False)
 
     def test_empty_search_count_and_effect(self):
         r = report()
