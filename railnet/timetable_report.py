@@ -139,7 +139,12 @@ article:first-of-type{border-color:var(--accent);border-width:2px}
 details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}summary{font-weight:650;cursor:pointer}
 .leg{margin:10px 0;padding:10px 0;border-bottom:1px dashed var(--line)}.connection{color:var(--muted);font-size:.91rem}
 footer{margin-top:30px;border-top:1px solid var(--line);padding-top:12px}code{overflow-wrap:anywhere}
-@media(max-width:520px){main{padding:20px 13px 35px}article{padding:13px}.timing{align-items:flex-start}.arrow{display:none}}
+@media(max-width:520px){
+main{padding:20px 13px 35px}article{padding:13px}
+.meta{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.meta div{padding:10px}.meta strong{font-size:.92rem}
+.timing{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px}
+.timing strong{font-size:.99rem}.timing>div:last-child{grid-column:1/-1;display:flex;align-items:baseline;gap:8px}.arrow{display:none}
+}
 </style></head><body><main>''',
         '<header><p class="eyebrow">RAILNET / TIMETABLE RESEARCH</p>',
         f'<h1>{e(title)}</h1><p class="small">Scheduled alternatives · Europe/Amsterdam local time</p></header>',

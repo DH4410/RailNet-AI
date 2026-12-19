@@ -53,6 +53,8 @@ def check(browser, html_path, screenshot_dir, *, historical=None):
         assert details.nth(1).get_attribute("open") is None
 
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        second.evaluate("el => el.blur()")
+        page.evaluate("window.scrollTo(0, 0)")
         page.screenshot(path=str(screenshot_dir / f"{html_path.stem}-desktop.png"),
                         full_page=historical is None)
         for width in (390, 320):
@@ -62,7 +64,11 @@ def check(browser, html_path, screenshot_dir, *, historical=None):
             )
             second.click()
             assert details.nth(1).locator(".leg").first.is_visible()
+            assert page.locator(".meta").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
+            assert page.locator(".timing").first.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
             if width == 390:
+                second.evaluate("el => el.blur()")
+                page.evaluate("window.scrollTo(0, 0)")
                 page.screenshot(path=str(screenshot_dir / f"{html_path.stem}-mobile.png"),
                                 full_page=historical is None)
             second.click()
