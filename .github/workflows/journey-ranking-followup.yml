@@ -1,0 +1,45 @@
+name: RailNet fixed later-month journey ranking replication
+on:
+  push:
+    paths:
+      - 'railnet/journey_ranking_followup.py'
+      - 'tests/test_journey_ranking_followup.py'
+      - '.github/workflows/journey-ranking-followup.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: railnet-journey-ranking-followup-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  replication:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONHASHSEED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 pytest
+      - run: python -m pytest -q tests/test_timetable_journeys.py tests/test_journey_outcomes.py tests/test_journey_ranking.py tests/test_journey_decision_audit.py tests/test_journey_ranking_followup.py
+      - name: Fetch original development and fixed later-month archives
+        run: |
+          mkdir -p data
+          pids=()
+          for m in 2026-05 2026-06 2026-08 2026-09 2026-10; do
+            curl --fail --location --retry 1 --max-time 180 "https://opendata.rijdendetreinen.nl/public/services/services-$m.csv.gz" -o "data/services-$m.csv.gz" &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          for m in 2026-05 2026-06 2026-08 2026-09 2026-10; do gzip -t "data/services-$m.csv.gz"; done
+      - name: Evaluate fixed August–October replication
+        run: python -m railnet.journey_ranking_followup data/services-2026-05.csv.gz data/services-2026-06.csv.gz data/services-2026-08.csv.gz data/services-2026-09.csv.gz data/services-2026-10.csv.gz --output reports/journey-ranking-followup.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-journey-ranking-followup
+          path: reports/journey-ranking-followup.json
+          if-no-files-found: error

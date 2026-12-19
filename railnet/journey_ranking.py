@@ -8,6 +8,7 @@ from collections import Counter,defaultdict
 from datetime import date,timedelta
 from pathlib import Path
 import argparse
+import hashlib
 import json
 
 import pandas as pd
@@ -15,6 +16,8 @@ import pandas as pd
 from .timetable_journeys import (query,required_days,read_schedule_days,
                                 services,search_prepared)
 from .journey_outcomes import requested,read_endpoints,evaluate,summarize
+from .journey_decision_audit import (decision_effect,summarize_effects,
+                                    timing_effect,summarize_timing)
 
 MONTHS=("2026-05","2026-06","2026-07")
 QUERIES=(("LEDN","HFD","07:00",60,40),("HFD","LEDN","16:00",60,40),
@@ -99,11 +102,20 @@ def predict(model,r,j):
     return {"probability":p,"baseline_probability":base,"support":"group"}
 
 
+def schedule_fingerprint(r):
+    """Bind locked indexes to the exact ordered, schedule-only search result.
+
+    This is an accidental-mismatch guard, not a cryptographic pilot seal.
+    """
+    payload=json.dumps(r,sort_keys=True,separators=(",",":"),allow_nan=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def select(model,r):
     """Pure schedule-only choice, no test outcome argument."""
     forecasts=[predict(model,r,j) for j in r["journeys"]]
     if not forecasts:
-        return {"baseline_index":None,"selected_index":None,"forecasts":[]}
+        return {"schedule_sha256":schedule_fingerprint(r),"baseline_index":None,"selected_index":None,"forecasts":[]}
     selected=0
     base=forecasts[0]["probability"]
     start=pd.Timestamp(r["journeys"][0]["scheduled_arrival_utc"])
@@ -114,7 +126,7 @@ def select(model,r):
                 and p["probability"]>=base+MIN_GAIN
                 and p["probability"]>forecasts[selected]["probability"]):
                 selected=i
-    return {"baseline_index":0,"selected_index":selected,"forecasts":forecasts}
+    return {"schedule_sha256":schedule_fingerprint(r),"baseline_index":0,"selected_index":selected,"forecasts":forecasts}
 
 
 def score_locked(scored,locked):
@@ -125,24 +137,44 @@ def score_locked(scored,locked):
     by_scope=defaultdict(Counter)
     losses=[]
     by_day=defaultdict(list)
+    effects=[]
+    effects_by_scope=defaultdict(list)
+    timing=[]
+    timing_by_scope=defaultdict(list)
     for entry,choice in zip(scored,locked):
         r,o=entry["search"],entry["outcomes"]
+        if choice.get("schedule_sha256")!=schedule_fingerprint(r):
+            raise ValueError("Locked schedule identity or candidate order differs")
         ps=choice["forecasts"]
         if len(o)!=len(ps) or len(o)!=len(r["journeys"]):
             raise ValueError("Locked forecast count differs")
+        a,b=choice["baseline_index"],choice["selected_index"]
+        if (o and (type(a) is not int or a!=0 or type(b) is not int or not 0<=b<len(o))
+            or not o and (a is not None or b is not None)):
+            raise ValueError("Invalid locked choice indexes")
+        route=" to ".join(scope(r))
+        # Retain an explicit empty audit for routes without any candidates.
+        route_effects=effects_by_scope[route]
+        route_timing=timing_by_scope[route]
+        if o:
+            record=(day(r),decision_effect(o,a,b))
+            effects.append(record)
+            route_effects.append(record)
+            time_record=timing_effect(r,o,a,b)
+            timing.append(time_record)
+            route_timing.append(time_record)
         dispositions.extend(o)
         for out,p in zip(o,ps):
             y=out["completed_by_deadline"]
             if y is not None and p["probability"] is not None:
-                a=(p["probability"]-y)**2
-                b=(p["baseline_probability"]-y)**2
-                losses.append((a,b))
-                by_day[day(r)].append((a,b))
+                group_loss=(p["probability"]-y)**2
+                route_loss=(p["baseline_probability"]-y)**2
+                losses.append((group_loss,route_loss))
+                by_day[day(r)].append((group_loss,route_loss))
         c=Counter(queries=1)
         if not o:
             c["no_candidates"]+=1
         else:
-            a,b=choice["baseline_index"],choice["selected_index"]
             c["changed_choice"]+=int(a!=b)
             y0,y1=o[a]["completed_by_deadline"],o[b]["completed_by_deadline"]
             if y0 is None or y1 is None:
@@ -154,12 +186,18 @@ def score_locked(scored,locked):
                 c["improved"]+=int(y1>y0)
                 c["worsened"]+=int(y1<y0)
         pairs.update(c)
-        by_scope[" to ".join(scope(r))].update(c)
+        by_scope[route].update(c)
     def average(xs,i):
         return sum(x[i] for x in xs)/len(xs) if xs else None
     day_means=[(average(v,0),average(v,1)) for v in by_day.values()]
     return {"all_candidate_outcomes":summarize(dispositions),
             "paired_query_counts":dict(pairs),"paired_by_route":{k:dict(v) for k,v in by_scope.items()},
+            "paired_decision_effect":{"overall":summarize_effects(effects),
+                "by_route":{k:summarize_effects(v) for k,v in effects_by_scope.items()},
+                "interpretation":"Selected minus timetable baseline success fraction; missing-outcome bounds are descriptive, not confidence intervals. Empty searches are excluded."},
+            "paired_timing_effect":{"overall":summarize_timing(timing),
+                "by_route":{k:summarize_timing(v) for k,v in timing_by_scope.items()},
+                "interpretation":"Selected minus timetable baseline arrival time in minutes. Observed differences require two completed itinerary proxies with known arrival times (including late completions); unavailable outcomes are not imputed. Descriptive only."},
             "candidate_brier":{"scored":len(losses),"local_query_days":len(by_day),
                                "group_or_fallback":average(losses,0),"route_rate":average(losses,1),
                                "day_equal_weight_group_or_fallback":average(day_means,0),

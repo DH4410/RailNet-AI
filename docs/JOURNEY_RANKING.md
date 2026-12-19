@@ -35,3 +35,93 @@ python -m railnet.journey_ranking data/services-2026-05.csv.gz data/services-202
 ```
 
 Source: Rijden de Treinen, CC BY 4.0, complete monthly archives. The workflow publishes aggregate results only. The original November prospective pilot and all frozen arrival model parameters remain unchanged.
+
+## Paired decision-effect audit
+
+The replication report also records `paired_decision_effect`, without changing
+any trained frequencies, thresholds, candidate enumeration, choice, or Brier
+score. An effect of +0.03 means a three-percentage-point improvement of the
+selected policy over the timetable policy in the specified historical query set,
+not a forecast of future performance. Negative values favor the timetable policy.
+
+- Known-pair means compare both choices on the same query, with a separate mean
+  for queries where the policy actually changes the itinerary.
+- Missing-outcome bounds allow every unknown binary outcome to be either success
+  or failure. An unchanged itinerary contributes exactly zero to the difference,
+  even if its outcome is unknown. A changed itinerary with only one known outcome
+  gets the corresponding one-sided bounds; two unknown outcomes allow −1 to +1.
+- Bounds are reported across all candidate-bearing queries, across changed
+  queries only, and with equal weight per local query date, overall and by route.
+  Empty queries are still counted separately in `paired_query_counts` and are
+  not included in these policy-effect denominators. No eligible pairs yields
+  null rather than a fabricated estimate.
+- The bounds are conservative descriptions of missing labels, not statistical
+  confidence intervals. Correlation between shared trains and a small number of
+  query dates still limit inference. This audit is supplementary and must not
+  be used to tune or promote the frozen ranking rule on July results.
+
+A schedule-only SHA-256 fingerprint is stored with each locked selection so
+scoring rejects a swapped query or reordered candidate list even if its length
+is unchanged. This is an integrity check against accidental misalignment, not
+a signed or externally witnessed prospective seal.
+
+### Verified first paired-effect run
+
+The [December 19, 2026 historical workflow](https://github.com/DH4410/RailNet-AI/actions/runs/50503619834)
+reproduced the fixed May–July experiment on real archives. July had 350 known
+candidate outcomes across 18 queries and six local dates; the timetable policy
+and group policy each succeeded by the deadline on all 18 paired queries.
+Five locked choices changed (all Leiden to Utrecht), with zero improvements,
+zero worsenings and no missing paired outcomes. The overall and changed-only
+missing-outcome difference bounds were both [0, 0]. The group/fallback Brier
+score was 0.124637 versus 0.123892 for the route-rate baseline (lower is better).
+These results do not support promotion or tuning on July. They describe a small,
+retrospective, correlated query set, not live or future passenger performance.
+
+### Arrival-time trade-off audit
+
+The ranking report additionally measures the cost of each locked decision
+in `paired_timing_effect`: the selected itinerary's scheduled arrival minus the
+earliest-arrival timetable choice, in minutes. For two completed itinerary
+proxies with known actual arrival times, it also measures the observed arrival
+difference, including late completions. Positive differences mean later
+arrival, negative differences mean earlier arrival. No delay is imputed for
+cancellations, missed connections, unknown outcomes, or missing arrival times.
+
+For all candidate-bearing queries and changed choices only, overall and by
+route, the report gives the count, mean, median, minimum and maximum differences.
+It separately reports the number of unavailable observed pairs, the number of
+earlier/equal/later observed arrivals, and how often a changed itinerary was
+scheduled later without a known improvement in deadline success. Equal binary
+success does not establish equal travel time. These are descriptive itinerary
+proxies, including the archive's minute-level precision limitations; they are
+neither a new optimization objective nor a justification to retune July.
+
+## Fixed August–October follow-up
+
+The July comparison was small. The separate `journey_ranking_followup`
+command evaluates the **unchanged** policy on August, September and October
+2026, with the same three route/time queries, weekday/date plan, candidate
+limits, support gates, probability gain and 15-minute maximum scheduled penalty.
+The model is fitted once using the original May–June archives, with the original
+July cutoff. July is explicitly excluded from inputs and is not used to tune
+or refit the policy. All three months' schedule-only selections are locked
+before opening any later-month outcome columns.
+
+The JSON reports all existing candidate-level Brier, paired binary effects,
+missing-outcome bounds, and observed/scheduled timing differences for each month
+and for the pooled underlying queries (not an unweighted average of monthly
+means). Archive checksums, a deterministic frequency-model fingerprint and
+locked-choice fingerprints make repeated runs comparable. These fingerprints
+are reproducibility checks, not externally witnessed prospective seals.
+
+```sh
+python -m railnet.journey_ranking_followup data/services-2026-05.csv.gz data/services-2026-06.csv.gz data/services-2026-08.csv.gz data/services-2026-09.csv.gz data/services-2026-10.csv.gz --output reports/journey-ranking-followup.json
+```
+
+The accompanying GitHub workflow obtains the same complete monthly source
+archives, runs the regression tests and publishes the aggregate JSON. The
+follow-up was defined after seeing the July result; it is a later historical
+replication, **not** a pristine holdout or live accuracy result. The archive
+periods have also been used elsewhere in the project's separate commute and
+timetable studies. No model or ranking rule is promoted based on this analysis.
