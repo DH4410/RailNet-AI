@@ -96,3 +96,32 @@ scheduled later without a known improvement in deadline success. Equal binary
 success does not establish equal travel time. These are descriptive itinerary
 proxies, including the archive's minute-level precision limitations; they are
 neither a new optimization objective nor a justification to retune July.
+
+## Fixed August–October follow-up
+
+The July comparison was small. The separate `journey_ranking_followup`
+command evaluates the **unchanged** policy on August, September and October
+2026, with the same three route/time queries, weekday/date plan, candidate
+limits, support gates, probability gain and 15-minute maximum scheduled penalty.
+The model is fitted once using the original May–June archives, with the original
+July cutoff. July is explicitly excluded from inputs and is not used to tune
+or refit the policy. All three months' schedule-only selections are locked
+before opening any later-month outcome columns.
+
+The JSON reports all existing candidate-level Brier, paired binary effects,
+missing-outcome bounds, and observed/scheduled timing differences for each month
+and for the pooled underlying queries (not an unweighted average of monthly
+means). Archive checksums, a deterministic frequency-model fingerprint and
+locked-choice fingerprints make repeated runs comparable. These fingerprints
+are reproducibility checks, not externally witnessed prospective seals.
+
+```sh
+python -m railnet.journey_ranking_followup data/services-2026-05.csv.gz data/services-2026-06.csv.gz data/services-2026-08.csv.gz data/services-2026-09.csv.gz data/services-2026-10.csv.gz --output reports/journey-ranking-followup.json
+```
+
+The accompanying GitHub workflow obtains the same complete monthly source
+archives, runs the regression tests and publishes the aggregate JSON. The
+follow-up was defined after seeing the July result; it is a later historical
+replication, **not** a pristine holdout or live accuracy result. The archive
+periods have also been used elsewhere in the project's separate commute and
+timetable studies. No model or ranking rule is promoted based on this analysis.
