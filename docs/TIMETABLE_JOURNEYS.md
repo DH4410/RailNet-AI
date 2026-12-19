@@ -26,3 +26,24 @@ The [October 2026 integration run](https://github.com/DH4410/RailNet-AI/actions/
 ## Future reliability-aware planner
 
 This is a baseline rather than a probabilistic planner. The next steps are strict historical endpoint outcome matching for both legs, joint (not independent) delay and cancellation observations, explicit unknown-outcome coverage, and chronological validation of probability estimates and ranking against this fixed timetable-only baseline. Platform availability, actual walking time, accessibility, tickets, missed connections, alternative operators and current disruptions are outside this first implementation. Do not mix the conditional arrival-delay model's outputs with a journey success probability without validation.
+
+## Offline journey comparison
+
+Convert a completed search result to a standalone HTML report:
+
+```sh
+python -m railnet.timetable_report reports/journeys.json --output reports/journeys.html
+python -m railnet.timetable_report --demo --output reports/demo-journeys.html
+```
+
+Open the HTML file locally. It shows candidate counts and the query window,
+scheduled arrival/departure times in Europe/Amsterdam (including the local
+date and timezone), scheduled journey and transfer times, wait from query, and
+expandable train details. Synthetic demonstrations are clearly labeled; the
+renderer does not fetch current schedules or infer any train reliability. It
+checks the displayed schedule relationships, ordering, and source metadata
+before rendering, but does not authenticate the input archive or claim that
+the trains operated. Existing output files are never overwritten.
+
+The historical timetable integration workflow now publishes HTML alongside
+the original JSON reports for both station pairs.

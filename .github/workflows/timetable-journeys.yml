@@ -3,7 +3,9 @@ on:
   push:
     paths:
       - 'railnet/timetable_journeys.py'
+      - 'railnet/timetable_report.py'
       - 'tests/test_timetable_journeys.py'
+      - 'tests/test_timetable_report.py'
       - '.github/workflows/timetable-journeys.yml'
   workflow_dispatch:
 permissions:
@@ -21,7 +23,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install numpy==2.2.6 pandas==2.3.3 pytest
-      - run: python -m pytest -q tests/test_timetable_journeys.py
+      - run: python -m pytest -q tests/test_timetable_journeys.py tests/test_timetable_report.py
       - name: Fetch complete October 2026 archive
         run: |
           mkdir -p data
@@ -54,8 +56,14 @@ jobs:
                   last=j["scheduled_arrival_utc"]
           print("Historical scheduled search invariants passed")
           PY
+      - name: Render offline timetable reports
+        run: |
+          python -m railnet.timetable_report reports/leiden-hoofddorp.json --output reports/leiden-hoofddorp.html
+          python -m railnet.timetable_report reports/leiden-utrecht.json --output reports/leiden-utrecht.html
       - uses: actions/upload-artifact@v4
         with:
           name: historical-timetable-search
-          path: reports/*.json
+          path: |
+            reports/*.json
+            reports/*.html
           if-no-files-found: error
